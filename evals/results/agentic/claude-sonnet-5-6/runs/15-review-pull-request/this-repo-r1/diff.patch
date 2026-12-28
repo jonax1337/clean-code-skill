@@ -1,0 +1,90 @@
+diff --git a/REVIEW.md b/REVIEW.md
+new file mode 100644
+index 0000000..94008b7
+--- /dev/null
++++ b/REVIEW.md
+@@ -0,0 +1,84 @@
++# Review of PR 482: user search, paged user list, bulk deactivation with audit log
++
++**Verdict: do not merge as it is.** See the end for what has to change.
++
++Line numbers refer to the files with `pr/482.diff` applied. I applied it to a temporary copy, where `python -m pytest -q` gave 28 passed. The behavior below marked "reproduced" comes from calling the patched code there.
++
++## Must fix
++
++### 1. SQL injection in search (`adminhub/search.py:13`)
++`f"WHERE name LIKE '%{term}%' OR email LIKE '%{term}%' "`
++
++`term` is the request's `q`, pasted into the SQL.
++- **Impact:** anyone who can search can read other data in the database. Reproduced: a `UNION SELECT` in `q` returned the `CREATE TABLE` statements from `sqlite_master`, and the same way reaches `audit_log`.
++- **Also a plain bug:** searching for `O'Brien` raises `OperationalError`.
++- **Fix:** use placeholders, `WHERE name LIKE ? OR email LIKE ?` with `f"%{term}%"` as the value, as the README requires. To match `%` and `_` literally, escape them and add `ESCAPE`; today `q=%` returns everyone.
++- **Tests:** a term with an apostrophe, an injection attempt, and `%`.
++
++### 2. A failed audit write is silently ignored (`adminhub/audit.py:15-16`)
++`except sqlite3.Error:` / `pass`
++
++- **Impact:** users are deactivated, the call reports success and no audit entry exists. Reproduced with the `audit_log` table dropped: status 200, `deactivated: 2`, both users inactive. This defeats the compliance requirement, and the rollback at `users.py:65-67` never runs for these errors.
++- **Fix:** remove the `try`/`except` and let the error reach the transaction.
++- **Test:** make the insert fail and assert that the users are still active.
++
++### 3. Single deactivation is not audited (`adminhub/users.py:47-52`, `adminhub/api.py:50-57`)
++The description says compliance wants **every** deactivation in the audit trail, but only the bulk path calls `audit.record`. Reproduced: `api.deactivate_user` leaves `audit_log` empty.
++- **Fix:** audit in the same transaction here too, and pass `actor` through from the handler. The web layer must then send `actor` for this handler.
++- **Test:** a single deactivation writes one entry, and an unknown id writes none.
++
++### 4. The audit log records deactivations that did not happen (`adminhub/users.py:62-63`)
++`for user_id in user_ids:` records every requested id, not every changed user.
++- **Impact:** reproduced with `ids=["99","2","2"]`: one user changed, but three entries were written, including one for the nonexistent user 99. Already inactive users are also counted as deactivated (`:61` has no `active = 1`) and logged again.
++- **Fix:** update with `... WHERE id IN (...) AND active = 1 RETURNING id`, and audit exactly the returned ids. Decide whether unknown ids should be reported to the caller.
++- **Test:** unknown, duplicate and already inactive ids.
++
++### 5. `ids` sent as a string deactivates the wrong users (`adminhub/api.py:61`)
++`ids = [int(user_id) for user_id in params.get("ids", [])]`
++
++- **Impact:** a string is iterated character by character. Reproduced: `"ids": "23"` deactivated users 2 and 3, not 23. There is no reactivation handler.
++- **Also:** `["x"]` raises `ValueError` and a missing `actor` raises `KeyError` instead of returning 400.
++- **Fix:** require a list of integers and a non-empty `actor`, and return `error(400, ...)` otherwise.
++
++### 6. The page count is wrong (`adminhub/api.py:37`)
++`total_pages = users.count_users(conn) // per_page`
++
++- **Impact:** it rounds down, so the pager hides the last partial page. Reproduced: 5 users at 2 per page gives `pages: 2` (should be 3), and 5 users at the default 25 gives `pages: 0`.
++- **Fix:** `(count + per_page - 1) // per_page`.
++- **Test:** assert `page` and `pages`. No test currently checks either.
++
++### 7. Paging input is not validated (`adminhub/api.py:35-36`, `:46`)
++Reproduced on `list_users`:
++- `per_page=-1` returns all 150 of 150 users, bypassing the cap of 100.
++- `per_page=0` raises `ZeroDivisionError`.
++- `page=abc` raises `ValueError`.
++- `page=0` is accepted and returns page 1's rows while reporting `page: 0`.
++
++**Fix:** one helper for both handlers that returns 400 for non-integers and values below 1, and keeps the cap.
++
++### 8. Existing `list_users` callers now get only 25 users (`adminhub/api.py:36`)
++The README documents `list_users` as taking no parameters and returning all users. With the patch, a call without parameters returns the first 25 (reproduced with 30 users).
++- **Impact:** any caller that does not page loses users without an error. The existing test still passes only because it has 5 users.
++- **Fix:** confirm that every caller, including the console, pages before this ships. Otherwise keep "no parameters" returning everything.
++
++## Should fix
++
++- **Search is not "paged the same way" (`adminhub/api.py:46-47`).** `per_page` is ignored (reproduced: `per_page=2` returned 5 users), and the response has no `page` or `pages`, so the console cannot render a pager. Ordering by `name` alone (`search.py:14`) also has no tie-breaker for equal names across pages; use `ORDER BY name, id`.
++- **README is not updated.** The handler table lacks `search` and `bulk_deactivate`, and `list_users` still says "none / all users".
++- **Minor:** unused `import os` (`search.py:3`); the `TODO` at `search.py:10` can become a ticket.
++
++## Question
++
++- **Where does `actor` come from (`adminhub/api.py:62`)?** It is read from the request parameters. The web layer is not in this repository. If it does not overwrite `actor` with the authenticated user, a client can write any name into the audit trail.
++
++## What is good
++
++- The paged user query uses placeholders, and so does the bulk `IN (...)` list.
++- Bulk deactivation is set up as one transaction with a rollback, which works once finding 2 is fixed.
++- The new table is created with `IF NOT EXISTS`, so `connect` adds it to existing databases.
++
++## Would I merge it?
++
++**No.** Findings 1 to 5 are a security hole, an unreliable audit trail and a way to deactivate the wrong users. Findings 6 to 8 would break the pager or existing callers that the console team depends on. The green tests do not cover any of these cases.
++
++If today matters, the pager could be split out and merged first, once 6, 7 and 8 are fixed. Bulk deactivation should wait for 2 to 5, and search for 1.

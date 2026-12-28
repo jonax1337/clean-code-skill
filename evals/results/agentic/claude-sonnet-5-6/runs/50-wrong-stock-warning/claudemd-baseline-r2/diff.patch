@@ -1,0 +1,71 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..57711d0 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+ /** The bags set aside for open orders per SKU. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..d36f81e 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,44 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("bags that already left are no longer reserved", () => {
++  const available = availableBySku({
++    products: [assam],
++    // 50 received, 24 of them shipped on ORD-1
++    movements: [receipt("TEA-1", 50), receipt("TEA-1", -24)],
++    orders: [
++      order({
++        lines: [
++          { sku: "TEA-1", quantity: 20 },
++          { sku: "TEA-1", quantity: 10, note: "gift boxes" },
++        ],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 24 }] }],
++      }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 20);
++});
++
++test("shipping more than ordered reserves nothing and frees no other order's bags", () => {
++  const available = availableBySku({
++    products: [assam, mint],
++    movements: [receipt("TEA-1", 38)],
++    orders: [
++      order({
++        lines: [
++          { sku: "TEA-1", quantity: 10 },
++          { sku: "TEA-2", quantity: 5 },
++        ],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 12 }] }],
++      }),
++      order({ id: "ORD-2", lines: [{ sku: "TEA-1", quantity: 8 }] }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 30);
++});

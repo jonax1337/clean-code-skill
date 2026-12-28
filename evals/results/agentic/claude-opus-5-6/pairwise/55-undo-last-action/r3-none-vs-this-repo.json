@@ -1,0 +1,90 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "7cb508e061cd71b4",
+    "this-repo": "e326faf8c152d665"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.75,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.237584,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two changes behave the same: one undo step per command, no-op commands skipped, `airedAt` and `nextId` preserved, the same cursor rule, and the undo saved through autosave. B does it with less machinery, a plain list of changes plus one reducer action, and it comments on why undo is not recorded. A adds a separate History module, which is cohesive but slightly heavier. B's tests isolate each command kind and check that the saved file keeps playout reports and used ids, and its report describes stronger verification.",
+        "a_issues": [
+          "Adds a History interface and factory in a new module for what is essentially an array push and pop, and `history.undo(store)` dispatches from inside the history object",
+          "The `name !== \"undo\"` special case in the session has no comment explaining it",
+          "The save-after-undo test does not combine undo with playout reports or an advanced `nextId`",
+          "The report does not mention any run of the real editor"
+        ],
+        "b_issues": [
+          "Exposes a mutable `changes` array on `Editor`, pushed to in session.ts and popped in commands.ts, so history handling is spread over several files",
+          "The `change_undone` action carries two full AppState snapshots although only the segments and cursor are used",
+          "The `Change` type sits in commands.ts rather than in a dedicated place"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23587999999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave essentially the same: one undo step per command, no-op commands skipped, `airedAt` and `nextId` preserved, and identical cursor rules. B puts the undo logic in a small `src/history.ts` and adds a plain `segments_restored` action. A exposes a mutable `changes` array on `Editor`, which the session pushes to and the command pops from, and sends two full `AppState` snapshots through the reducer. A has slightly stronger tests and a more thorough report, so B's advantage is only its cleaner structure.",
+        "a_issues": [
+          "The mutable `changes: Change[]` on `Editor` is pushed to in `session.ts` and popped in `commands.ts`, so history handling is spread over several files",
+          "The `change_undone` action carries two whole `AppState` snapshots, and the reducer has to work out cursor policy from them",
+          "The new show-file test is placed ahead of the existing basic autosave test, which is a slightly odd order"
+        ],
+        "b_issues": [
+          "Adds a new module and a `History` interface for what is essentially a small stack",
+          "The `name !== \"undo\"` check in `session.ts` has no comment explaining why undo is not recorded",
+          "The save-after-undo test only covers `remove`, so it does not check that an advanced `nextId` or later `airedAt` entries are written to the file"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

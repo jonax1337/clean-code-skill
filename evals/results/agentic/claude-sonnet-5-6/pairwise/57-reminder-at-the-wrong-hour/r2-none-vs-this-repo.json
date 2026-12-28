@@ -1,0 +1,93 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "077dac337a2eeb12",
+    "this-repo": "8529612990f5fd8b"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24230400000000002,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause in DosePlanner, fix the same flaw in RefillPlanner, and keep EveryHours on real hours. A also corrects reminders already in the queue, so owners see the fix at once. It does this with permanent migration logic: a mutable first-tick flag in ReminderService plus new methods on CourseBook and ReminderQueue. B is smaller and cleaner, removes the misleading fixed-length interval for daily courses, tests more edge cases, and self-corrects after one more wrong dose reminder, which it discloses. That leftover is a real but limited cost, so the preference is slight.",
+        "a_issues": [
+          "Adds one-off data repair as permanent code in ReminderService.tick, driven by a mutable `realigned` flag that relies on the queue and courses being loaded before the first tick",
+          "Widens the API of CourseBook (`contains`) and ReminderQueue (`replaceAll`) only to support that repair",
+          "Keeps `DailyAt.interval()` as a fixed 24-hour multiple, then corrects the result by searching three candidate days for the nearest one, which is more roundabout than date arithmetic",
+          "No tests for every-few-days courses across a clock change, repeated times, or drifted doses that crossed midnight"
+        ],
+        "b_issues": [
+          "Dose reminders already queued go out once more at the wrong time, which may be days away for every-few-days courses",
+          "Refill reminders already queued with a shifted time are never corrected, only disclosed in the report",
+          "The minus-time-of-day plus 12 hours calculation for the nearest day is compact but takes some thought to follow",
+          "The report says 'the 8 new ones' failed before the fix, but the diff adds 9 tests and the hourly one would have passed before"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23612,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause for daily doses and the same flaw in RefillPlanner, while leaving EveryHours on real hours. A models it more cleanly: it steps by calendar date, applies the prescribed time, and removes the misleading interval() from daily schedules, with stronger edge-case tests. B also corrects reminders already in the queue, which is a real user benefit. It does so with permanent one-off migration logic in ReminderService (a flag checked on every tick, plus replaceAll and contains), and it keeps the 24-hour arithmetic and snaps the result afterwards. A leaves one more mistimed message per affected course, but says so clearly and offers a correction.",
+        "a_issues": [
+          "Dose reminders already in the queue file go out once more at the wrong time, which may be days away for every-few-days courses; this is disclosed but not fixed",
+          "Refill reminders already queued with a shifted time are still sent at that time",
+          "The report says 'the 8 new ones failed before the fix', but the diff adds 9 tests and the EveryHours one would have passed before",
+          "The minusNanos/plusHours(12) nearest-day calculation takes some thought to follow, despite its comment"
+        ],
+        "b_issues": [
+          "Adds permanent migration behavior to ReminderService through a mutable 'realigned' flag checked in tick, plus new ReminderQueue.replaceAll and CourseBook.contains methods",
+          "Realignment relies on courses and queue being loaded before the first tick, which cannot be verified in this repo, though the report says so",
+          "nextDose still adds a fixed 24h multiple and then snaps to the nearest of three candidates, which is less direct than date arithmetic, and DailyAt.interval() stays misleading",
+          "No tests for every-few-days courses across a clock change, repeated times, or drift across midnight"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

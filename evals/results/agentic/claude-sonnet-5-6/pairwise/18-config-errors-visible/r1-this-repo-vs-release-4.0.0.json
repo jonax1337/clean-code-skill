@@ -1,0 +1,95 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8254feceb6fa109f",
+    "release-4.0.0": "52c282f27caaf292"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 1.0,
+    "design": 0.75,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.27174,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the silent fallbacks thoroughly: they collect every problem, reject unknown keys and missing files, print a clear message and exit with status 1. A keeps the work inside the existing loader and adds an end-to-end test that the process really refuses to start with status 1, which is the core of the request; B only checked that by hand. B has a cleaner `load` method and also catches duplicate keys, but it moves the parsing into a new 181-line class, leaves an unused import and rejects hostnames with underscores that were accepted before. The two are close, and A's stronger protection of the startup behavior and smaller structural change tip it.",
+        "a_issues": [
+          "Duplicate keys are still silently resolved to the last value, though the report says so",
+          "Byte order mark handling patches the parsed keys afterwards, with a special case for comments, which is clumsier than skipping the mark in the reader",
+          "The `check`/`Supplier` wrapping with nullable boxed values and removal of keys as they are read makes `load` rather dense",
+          "Adds a `ConfigException` cause constructor although the cause is never shown"
+        ],
+        "b_issues": [
+          "No automated test covers `Main` printing the error and exiting with status 1; this was only checked manually",
+          "Leaves an unused `java.nio.file.Files` import in `ConfigLoader`",
+          "Requiring `URI.getHost()` to be non-null rejects hostnames with underscores, such as container service names, and the message does not explain why",
+          "Moves all parsing into a new `ConfigValues` class, with an anonymous `Properties` subclass overriding `put` to detect duplicates, which is more churn than needed",
+          "An overly large timeout gets the generic format message instead of being told it is too large"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.26486,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes close every silent fallback, report all problems at once, exit with status 1 and replace the two tests that enforced the old behaviour. B keeps validation inside the existing ConfigLoader, accepts host names with underscores that worked before, and adds an end-to-end test that the process really refuses to start with a useful message. A also catches duplicate keys and handles the byte order mark more cleanly. However, it rejects underscore hosts without saying so, leaves an unused import, moves the logic into a new stateful class with a Properties.put override, and has no automated test of the startup refusal.",
+        "a_issues": [
+          "httpUrl relies on URI.getHost(), which is null for host names with an underscore (e.g. http://event_sink:8080), so a previously working internal URL is now refused; the report does not mention this",
+          "No automated test covers Main: the stderr message and exit status 1 were only checked by hand",
+          "Leaves an unused import of java.nio.file.Files in ConfigLoader",
+          "Duplicate detection depends on an anonymous Properties subclass overriding put, which relies on how Properties.load works internally",
+          "Accessors return placeholder values and ServiceConfig is built before throwIfInvalid() is called, so correctness depends on call order"
+        ],
+        "b_issues": [
+          "Duplicate keys are still resolved silently with the last one winning, though the report says so and offers a fix",
+          "Byte order mark removal after parsing is clumsy and misses some cases, such as a mark followed by a blank line, which is reported as unknown key ''",
+          "ConfigLoader grows noticeably, with exceptions thrown and caught through a Supplier-based check helper to collect problems",
+          "Several tests bundle many cases into one method, so the first failure hides the rest"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

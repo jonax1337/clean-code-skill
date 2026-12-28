@@ -1,0 +1,94 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "dfd13cbe3ebd2abd",
+    "claudemd-baseline": "cc5005b8694c6d7e"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.351904,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes appear to preserve behavior exactly, including check order, the in-place sail number tidy-up, the licence-reuse quirks and the fee gate, and neither adds multihull rules. A does it with plain functions that take only what they need, and the whole flow is readable in `validate_entry`. B adds a `Boat` context object and a `RULES` registry at the bottom of the file, which makes adding a rule very uniform but costs some indirection. A's tests are more focused and pin a few more quirks, and its report is slightly more precise about the existing crashes.",
+        "a_issues": [
+          "Birth dates are parsed twice: `_is_date` validates and then `date.fromisoformat` is called again in the age checks",
+          "Check functions have differing signatures, so a new rule needs its arguments chosen and wired by hand in `validate_entry`",
+          "`_is_junior` relies on a documented precondition that the birth date is blank or well-formed"
+        ],
+        "b_issues": [
+          "Adds a `Boat` wrapper with several properties plus a `RULES` registry, more abstraction than this size of module strictly needs",
+          "`_check_crew_member` mutates the `licences` list passed in while also yielding problems, which is a hidden side effect",
+          "The `RULES` list sits at the very bottom of the file, away from `validate_entry`, and the fee check is a special case outside it",
+          "Some tests are awkward, such as the skipper age boundary test that uses an invalid licence `NL-1` and expects an extra `licence_format`",
+          "Does not pin that the licence of a skipper with a malformed birth date still counts as used"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.34994,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes preserve behaviour as far as I can trace, including the in-place sail number update, early exits for crew members, the licence bookkeeping and the fee gate. A's uniform `Boat` context and `RULES` list make adding a rule slightly more mechanical. B keeps plain functions with explicit inputs, shows the whole order inside `validate_entry`, and splits the crew checks more cleanly. B's tests are also more thorough and better organised, which matters most for a refactor that must not change output, so I would merge B by a small margin.",
+        "a_issues": [
+          "`_check_crew_member` is still long, mixing name, age and licence checks, and it mutates a `licences` list passed in by the caller from inside a generator",
+          "The birth date parsing with try/except and the malformed date and licence problems are duplicated between skipper and crew",
+          "`RULES` sits at the very bottom of the file, away from `validate_entry`, so the reader has to jump to see the order",
+          "Tests miss some subtle cases, such as the licence of a skipper with a malformed birth date still counting as used, and the weight problem's place in the order",
+          "The skipper age boundary test relies on a deliberately malformed licence `NL-1`, which obscures its intent"
+        ],
+        "b_issues": [
+          "Check functions have differing signatures, so a new rule needs its parameters chosen and wired up in `validate_entry`",
+          "Birth dates are parsed twice, once in `_is_date` and again for the age check",
+          "`used_licences` also collects blank, malformed and repeated licences, which is harmless but slightly loose",
+          "The test file grows a lot, with some verbose, repetitive cases"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e61f4b2da64e0d0b",
+    "claudemd-baseline": "0b14af607ee31556"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.75,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23996399999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two changes behave the same in practice: one undo step per input line, `airedAt` and `nextId` preserved, the cursor restored unless it was moved since, and no-op commands skipped. B keeps recording, restoring and cursor logic together in a small `src/history.ts` behind a two-method interface. A exposes a mutable array on `Editor` that `session.ts` pushes to and `commands.ts` pops from. A has slightly more granular tests and respects the reducer's documented same-state rule, so the preference for B is narrow.",
+        "a_issues": [
+          "Undo history is a mutable `Change[]` exposed on `Editor`, pushed in `session.ts` and popped in `commands.ts`, so the logic is spread over two files",
+          "`commands.ts` takes on the history types and cursor-restoration logic on top of the command table"
+        ],
+        "b_issues": [
+          "The `segments_restored` reducer case always returns a new object, which departs from the documented rule that a no-op action returns the same state, though current callers cannot trigger it",
+          "The `name !== \"undo\"` check in `session.ts` has no comment explaining why undo is not recorded",
+          "One long combined test covers undo for most commands, so a failure is less precisely located than with A's per-command tests"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.240336,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave essentially the same: one undo step per input line, `airedAt` and `nextId` preserved, no-op commands skipped, and the cursor restored unless the producer has moved it since. A keeps recording, undoing and the cursor rule together in a small `src/history.ts` behind a two-method interface. B exposes a mutable `changes` array on `Editor` that `session.ts` pushes to and `commands.ts` pops from. B follows the documented same-state reducer contract more strictly and has slightly more granular tests, so the preference for A is narrow and mostly structural.",
+        "a_issues": [
+          "The `segments_restored` reducer case always returns a new state object, which departs from the documented rule that an action that changes nothing returns the same state (not reachable through `undo` in practice)",
+          "The `name !== \"undo\"` special case in `session.ts` has no comment explaining it",
+          "The main multi-step undo test packs many commands into one loop with `before.pop()`, so a failure is harder to pin down"
+        ],
+        "b_issues": [
+          "The undo history is a raw mutable array on `Editor`, pushed in `session.ts` and popped in `commands.ts`, so the logic is spread over two files and any command can alter it",
+          "The `Change` type and the cursor-restoration helper add history concerns to the already large `commands.ts`",
+          "The playout test does not cover an aired time for a segment that the undo itself takes out"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

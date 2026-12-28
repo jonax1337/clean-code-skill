@@ -1,0 +1,216 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e1076c9..1175699 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,12 +1,13 @@
+ # Changelog
+ 
+ ## Unreleased
+ 
++- New option `crew list --sort` sorts by `due`, `priority` or `title`.
+ - `crew summary` lists unassigned tasks last instead of first.
+ 
+ ## 1.3.0
+ 
+ - `crew list --group-by` accepts `assignee`.
+ - New option `crew list --due-before DATE`.
+ 
+ ## 1.2.0
+diff --git a/README.md b/README.md
+index 76ecc84..67abe46 100644
+--- a/README.md
++++ b/README.md
+@@ -9,31 +9,32 @@ $ npm run -s crew -- list --area set
+ 2  normal  2026-03-12  set       Paint the harbour backdrop (Tomasz)
+ 3  low     -           set       Replace the worn gaffer tape
+ ```
+ 
+ ## Commands
+ 
+ | Command     | Shows                                                               |
+ | ----------- | ------------------------------------------------------------------- |
+-| `list`      | the tasks, one per line, in the order of the task file              |
++| `list`      | the tasks, one per line, in file order unless `--sort` is given     |
+ | `next`      | the open task to pick up next: earliest due date, then priority     |
+ | `show ID`   | everything about one task                                           |
+ | `summary`   | how many tasks are open and done for each crew member               |
+ 
+ All commands take `--file PATH`. `crew --help` prints an overview.
+ 
+ ### Options of `list`
+ 
+ | Option              | Effect                                                                  |
+ | ------------------- | ----------------------------------------------------------------------- |
+ | `--area AREA`       | only tasks of one area: `lighting`, `sound`, `set` or `props`           |
+ | `--open`            | only tasks that are not done                                            |
+ | `--due-before DATE` | only tasks due before a date (`YYYY-MM-DD`)                             |
+ | `--group-by KEY`    | text output in groups with a heading, by `area` or `assignee`           |
++| `--sort KEY`        | by `due` (earliest first, no date last), `priority` (most urgent first) or `title` (ignoring case); ties stay in file order, and groups are sorted inside |
+ | `--json`            | the tasks as one flat JSON array, for scripts                           |
+ 
+ ## Exit codes
+ 
+ - `0`: success
+ - `1`: the task file cannot be used, or there is no such task
+ - `2`: wrong usage, such as an unknown option or a value an option does not accept. The message on stderr names
+   the option and the values it accepts; nothing is printed on stdout.
+diff --git a/src/commands/list.ts b/src/commands/list.ts
+index 963010a..b29a1f0 100644
+--- a/src/commands/list.ts
++++ b/src/commands/list.ts
+@@ -1,33 +1,43 @@
+ import { filterTasks } from "../filter.ts";
+ import { formatGroups, formatTasks } from "../format.ts";
+ import { GROUP_KEYS, groupTasks } from "../group.ts";
+ import type { Io } from "../io.ts";
+ import { choice, COMMON_OPTIONS, dateOption, parseOptions, rejectPositionals } from "../options.ts";
++import { SORT_KEYS, sortTasks } from "../order.ts";
+ import { loadTasks } from "../store.ts";
+ import { AREAS } from "../task.ts";
++import type { Task } from "../task.ts";
+ 
+ const OPTIONS = {
+   ...COMMON_OPTIONS,
+   area: { type: "string" },
+   open: { type: "boolean", default: false },
+   "due-before": { type: "string" },
+   "group-by": { type: "string" },
++  sort: { type: "string" },
+   json: { type: "boolean", default: false },
+ } as const;
+ 
+ export function list(args: string[], io: Io): string {
+   const { values, positionals } = parseOptions(args, OPTIONS);
+   rejectPositionals(positionals);
+   const filter = {
+     area: choice("--area", values.area, AREAS),
+     openOnly: values.open,
+     dueBefore: dateOption("--due-before", values["due-before"]),
+   };
+   const groupKey = choice("--group-by", values["group-by"], GROUP_KEYS);
++  const sortKey = choice("--sort", values.sort, SORT_KEYS);
++  const inOrder = (items: readonly Task[]) => (sortKey === undefined ? items : sortTasks(items, sortKey));
+ 
+   const tasks = filterTasks(loadTasks(values.file, io), filter);
+   if (values.json) {
+-    return `${JSON.stringify(tasks, null, 2)}\n`;
++    return `${JSON.stringify(inOrder(tasks), null, 2)}\n`;
+   }
+-  return groupKey === undefined ? formatTasks(tasks) : formatGroups(groupTasks(tasks, groupKey));
++  if (groupKey === undefined) {
++    return formatTasks(inOrder(tasks));
++  }
++  // Sorted after grouping, so that sorting cannot change the order of the groups.
++  const groups = groupTasks(tasks, groupKey).map((group) => ({ ...group, tasks: inOrder(group.tasks) }));
++  return formatGroups(groups);
+ }
+diff --git a/src/help.ts b/src/help.ts
+index bbc8d29..43c3fb1 100644
+--- a/src/help.ts
++++ b/src/help.ts
+@@ -10,10 +10,11 @@ Options of every command:
+   --file PATH          read the tasks from PATH (default: tasks.json)
+   --help               print this help
+ 
+ Options of list:
+   --area AREA          only tasks of one area (lighting, sound, set, props)
+   --open               only tasks that are not done
+   --due-before DATE    only tasks due before DATE (YYYY-MM-DD)
+   --group-by KEY       group the text output (area, assignee)
++  --sort KEY           sort the tasks (due, priority, title), in groups with --group-by
+   --json               print the tasks as a JSON array
+ `;
+diff --git a/src/order.ts b/src/order.ts
+index d47d1a4..2cec438 100644
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -3,16 +3,30 @@ import type { Task } from "./task.ts";
+ 
+ const collator = new Intl.Collator("en", { sensitivity: "base" });
+ 
+ /** Alphabetical, ignoring case. */
+ export function compareText(a: string, b: string): number {
+   return collator.compare(a, b);
+ }
+ 
++export const SORT_KEYS = ["due", "priority", "title"] as const;
++export type SortKey = (typeof SORT_KEYS)[number];
++
++const COMPARATORS: Record<SortKey, (a: Task, b: Task) => number> = {
++  due: compareDue,
++  priority: comparePriority,
++  title: (a, b) => compareText(a.title, b.title),
++};
++
++/** A sorted copy of the tasks; tasks that tie keep their order. */
++export function sortTasks(tasks: readonly Task[], key: SortKey): readonly Task[] {
++  return tasks.toSorted(COMPARATORS[key]);
++}
++
+ /** Earliest due date first, tasks without one last. */
+ export function compareDue(a: Task, b: Task): number {
+   if (a.due === b.due) {
+     return 0;
+   }
+   if (a.due === null) {
+     return 1;
+   }
+diff --git a/test/list.test.ts b/test/list.test.ts
+index ec30cd6..f562dfd 100644
+--- a/test/list.test.ts
++++ b/test/list.test.ts
+@@ -74,8 +74,54 @@ test("a value that an option does not accept is a usage error", () => {
+     err: 'crew: --area does not accept "catering", expected one of: lighting, sound, set, props\n',
+   });
+   assert.deepEqual(crew(["list", "--due-before", "2026-02-30"], tasks), {
+     code: 2,
+     out: "",
+     err: 'crew: --due-before does not accept "2026-02-30", expected a date as YYYY-MM-DD\n',
+   });
+ });
++
++const unsorted: Task[] = [
++  task(1, { title: "paint", priority: "low" }),
++  task(2, { title: "Zip ties", due: "2026-03-12", priority: "high" }),
++  task(3, { title: "Paint", due: "2026-03-04" }),
++  task(4, { title: "anchor", priority: "high" }),
++  task(5, { title: "Mop", due: "2026-03-12", priority: "low" }),
++];
++
++function sortedIds(args: string[]): number[] {
++  const { code, out } = crew(["list", "--json", ...args], unsorted);
++  assert.equal(code, 0);
++  return JSON.parse(out).map((listed: Task) => listed.id);
++}
++
++test("--sort orders by the key and leaves ties in file order", () => {
++  assert.deepEqual(sortedIds(["--sort", "due"]), [3, 2, 5, 1, 4]);
++  assert.deepEqual(sortedIds(["--sort", "priority"]), [2, 4, 3, 1, 5]);
++  assert.deepEqual(sortedIds(["--sort", "title"]), [4, 5, 1, 3, 2]);
++});
++
++test("--sort works on the filtered tasks and in the text output", () => {
++  assert.deepEqual(sortedIds(["--sort", "title", "--due-before", "2026-03-13"]), [5, 3, 2]);
++  const { out } = crew(["list", "--sort", "due"], unsorted);
++  assert.deepEqual(out.match(/^\d+/gm), ["3", "2", "5", "1", "4"]);
++});
++
++test("--sort orders inside each group and keeps the order of the groups", () => {
++  // "mara" and "Mara" tie by name, so their groups follow the file, not the sorted tasks.
++  const grouped = [
++    task(1, { title: "d", assignee: "mara" }),
++    task(2, { title: "a", assignee: "Mara" }),
++    task(3, { title: "c", assignee: "mara" }),
++    task(4, { title: "b" }),
++  ];
++  const { out } = crew(["list", "--group-by", "assignee", "--sort", "title"], grouped);
++  assert.deepEqual(out.match(/^\w+:$|^\d+/gm), ["mara:", "3", "1", "Mara:", "2", "unassigned:", "4"]);
++});
++
++test("--sort rejects an unknown key", () => {
++  assert.deepEqual(crew(["list", "--sort", "area"], unsorted), {
++    code: 2,
++    out: "",
++    err: 'crew: --sort does not accept "area", expected one of: due, priority, title\n',
++  });
++});

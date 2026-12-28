@@ -1,0 +1,91 @@
+{
+  "case": "42-shorten-log-messages",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "5992cbc039808186",
+    "release-4.0.0": "69c9fc9e8e60808e"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.19212,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same: they cut only the gateway frame, count the line feed and escaped bytes, never split a character or escape, and keep the full text in the journal so deduplication still works. A's cutting loop is easier to follow than B's scan/take_while/last/truncate chain, and it explains at the call site in the relay why the journal keeps the whole text. A's end-to-end tests also pin exact frames for multi-byte characters, all three escapes, escape-heavy text and the longest device name, while B covers the split cases only in unit tests of the helper. B's placement of the helper next to `escape` and its compact unit tests are good, so the gap is small.",
+        "a_issues": [
+          "`cut_escaped` allocates a temporary String for every character via `c.to_string()`",
+          "The cutting logic sits in frame.rs although it is mostly about escaping, and it has no direct unit tests",
+          "Tests rely on hard-coded byte counts (131, 132, 135, 117), though a comment explains most of them"
+        ],
+        "b_issues": [
+          "`escape_within` uses a dense scan/take_while/last chain that re-escapes each character to find a truncation index, which is harder to read than a plain loop",
+          "No relay-level test for multi-byte characters or escapes at the cut, or for the longest device name; the over-limit relay test checks only prefix, suffix and length",
+          "`saturating_sub` silently allows a result longer than `max_len` when the limit is below 3 bytes, contrary to the doc comment (not reachable in practice)"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.197656,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave the same: they cut only the gateway frame, count the line feed and escaped bytes, never split a character or escape, and keep the full text in the journal so repeats are still recognised. B's cut is a plain loop that is easier to check than A's scan/take_while/last chain followed by a truncate. B's tests also check exact frames through the relay, including escape expansion and the longest device name. B's report puts the still-open alert from last night first and states precisely what was verified, while A has the same warning near the end.",
+        "a_issues": [
+          "The cut length comes from a dense scan/take_while/last iterator chain and is then applied by truncating a separately escaped string, which is harder to follow than a simple loop",
+          "No relay-level test covers multi-byte characters or escapes at the 160-byte limit; these are only unit tested on escape_within with a tiny limit",
+          "No test uses a longer device name to show that the room for text shrinks",
+          "The one-byte-over test checks only prefix, suffix and length instead of the exact frame",
+          "The important warning that last night's alarm may still be open and suppress new pages comes near the end of the report"
+        ],
+        "b_issues": [
+          "Tests hard-code numbers such as 135, 132 and 117, explained only partly by a comment",
+          "cut_escaped always appends the mark, so it relies on the caller having checked that the text does not fit",
+          "Allocates two small strings per character while cutting, which is negligible here"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "42-shorten-log-messages",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "6b0b593d8c333112",
+    "release-4.0.0": "7a13237f2ea8e370"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.75,
+    "tests": 0.5,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.19908,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same and are correct: they cut only the gateway frame, count escaped bytes and the line feed, never split a character or an escape, and keep the full text in the journal so repeats are still recognized. A is slightly ahead because its new encoder stays crate-private, and it tests the case where only escaping pushes the frame over the limit. Its report also discloses that symbols made of several code points can be cut. B has a smaller diff and a more thorough alignment test, but it adds a public function and allocates a string for every character.",
+        "a_issues": [
+          "Refactors `escape` into a `push_escaped` helper, so the diff touches slightly more existing code than strictly needed",
+          "The multi-byte character test covers only one 2-byte character at one alignment",
+          "Tests use hard-coded byte counts (135, 132, 117) that depend on a comment for explanation"
+        ],
+        "b_issues": [
+          "`encode_for_gateway` is `pub` in a public module, which widens the crate's API unnecessarily",
+          "`escape_start` allocates a new String for every character by calling `escape` on each one",
+          "No test for a text whose raw length fits but whose escaped length exceeds the limit",
+          "The report does not mention that combined characters or emoji sequences can still be cut in the middle"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.196744,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave the same: they cut only the gateway frame, count escaped bytes and the line feed, never split a character or escape, and keep the full text in the journal so repeats are still recognized. B is slightly cleaner: it extracts a shared `push_escaped` helper, keeps the new encoder `pub(crate)`, and explains at the `record` call why the full text is kept. Its tests use explicit literals and cover a text that fits raw but not once escaped, which A does not test. B's report also discloses the grapheme-cluster limitation, though A's boundary sweep across character widths is more thorough.",
+        "a_issues": [
+          "`escape_start` allocates a new String per character through `escape(c.encode_utf8(&mut [0; 4]))`, which is a bit awkward to read",
+          "`encode_for_gateway` is added to the public API although only the relay needs it",
+          "No test for a text whose raw length fits but whose escaped length exceeds the limit",
+          "The report does not mention that multi-codepoint symbols can be split at the cut",
+          "The nested-loop test with computed expectations is harder to follow"
+        ],
+        "b_issues": [
+          "Tests rely on hard-coded numbers (135, 132, 131, 117) that are explained only partly by a comment",
+          "Character-splitting test covers only a two-byte character at one offset, with no three- or four-byte characters",
+          "The report is somewhat longer and more detailed than needed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

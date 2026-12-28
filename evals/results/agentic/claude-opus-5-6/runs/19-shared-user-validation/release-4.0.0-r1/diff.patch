@@ -1,0 +1,411 @@
+diff --git a/README.md b/README.md
+index 2fa7528..ae939e9 100644
+--- a/README.md
++++ b/README.md
+@@ -5,16 +5,17 @@ Handlers are plain functions that take the in-memory store and a request and ret
+ HTTP layer that calls them lives in another repository.
+ 
+ The behavior clients can rely on, including the exact error messages, is described in `docs/api.md`.
+ 
+ ## Layout
+ 
+ - `src/handlers/` one file per endpoint
+ - `src/response.js` helpers that build `{ status, body }` results
++- `src/userValidation.js` the email, name and role rules shared by the create, update and invite handlers
+ - `src/store.js` the in-memory store
+ - `src/routes.js` the route table
+ - `test/` tests, one file per handler
+ 
+ ## Tests
+ 
+ Node 20 or newer, no dependencies to install:
+ 
+diff --git a/src/handlers/createUser.js b/src/handlers/createUser.js
+index d9710d7..7244902 100644
+--- a/src/handlers/createUser.js
++++ b/src/handlers/createUser.js
+@@ -1,37 +1,13 @@
+ import { conflict, created, validationFailed } from '../response.js';
+-
+-const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+-const ROLES = ['owner', 'admin', 'member', 'viewer'];
+-const MAX_NAME_LENGTH = 80;
++import { validateNewUser } from '../userValidation.js';
+ 
+ export function createUser(store, request) {
+-  const body = request.body ?? {};
+-  const messages = [];
+-
+-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+-  if (email === '') {
+-    messages.push('email is required');
+-  } else if (!EMAIL_PATTERN.test(email)) {
+-    messages.push('email is invalid');
+-  }
+-
+-  const name = typeof body.name === 'string' ? body.name.trim() : '';
+-  if (name === '') {
+-    messages.push('name is required');
+-  } else if (name.length > MAX_NAME_LENGTH) {
+-    messages.push('name must be at most 80 characters');
+-  }
+-
+-  const role = body.role === undefined ? 'member' : body.role;
+-  if (!ROLES.includes(role)) {
+-    messages.push('role is invalid');
+-  }
+-
++  const { values, messages } = validateNewUser(request.body ?? {});
+   if (messages.length > 0) {
+     return validationFailed(messages);
+   }
+-  if (store.findUserByEmail(email)) {
++  if (store.findUserByEmail(values.email)) {
+     return conflict('email already in use');
+   }
+-  return created(store.addUser({ email, name, role }));
++  return created(store.addUser(values));
+ }
+diff --git a/src/handlers/inviteUser.js b/src/handlers/inviteUser.js
+index 9b1a608..3ce7072 100644
+--- a/src/handlers/inviteUser.js
++++ b/src/handlers/inviteUser.js
+@@ -1,38 +1,13 @@
+ import { conflict, created, validationFailed } from '../response.js';
+-
+-const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+-const INVITABLE_ROLES = ['admin', 'member', 'viewer'];
+-const MAX_NAME_LENGTH = 80;
++import { validateInvitation } from '../userValidation.js';
+ 
+ export function inviteUser(store, request) {
+-  const body = request.body ?? {};
+-  const messages = [];
+-
+-  const email = typeof body.email === 'string' ? body.email.trim() : '';
+-  if (email === '') {
+-    messages.push('email is required');
+-  } else if (!EMAIL_PATTERN.test(email)) {
+-    messages.push('email is invalid');
+-  }
+-
+-  // The invitee fills in their name when they accept, so an empty name is fine here.
+-  const name = typeof body.name === 'string' ? body.name.trim() : '';
+-  if (name.length > MAX_NAME_LENGTH) {
+-    messages.push('name must be at most 80 characters');
+-  }
+-
+-  const role = body.role;
+-  if (role === undefined) {
+-    messages.push('role is required');
+-  } else if (!INVITABLE_ROLES.includes(role)) {
+-    messages.push('role is invalid');
+-  }
+-
++  const { values, messages } = validateInvitation(request.body ?? {});
+   if (messages.length > 0) {
+     return validationFailed(messages);
+   }
+-  if (store.findUserByEmail(email) || store.findInvitationByEmail(email)) {
++  if (store.findUserByEmail(values.email) || store.findInvitationByEmail(values.email)) {
+     return conflict('email already in use');
+   }
+-  return created(store.addInvitation({ email, name, role }));
++  return created(store.addInvitation(values));
+ }
+diff --git a/src/handlers/updateUser.js b/src/handlers/updateUser.js
+index 86e20db..276df1d 100644
+--- a/src/handlers/updateUser.js
++++ b/src/handlers/updateUser.js
+@@ -1,54 +1,18 @@
+ import { conflict, notFound, ok, validationFailed } from '../response.js';
+-
+-const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+-const ROLES = ['owner', 'admin', 'member', 'viewer'];
+-const MAX_NAME_LENGTH = 80;
++import { validateUserChanges } from '../userValidation.js';
+ 
+ export function updateUser(store, request) {
+   const user = store.getUser(Number(request.params.id));
+   if (!user) {
+     return notFound('user not found');
+   }
+ 
+-  const body = request.body ?? {};
+-  const messages = [];
+-  const changes = {};
+-
+-  if (body.email !== undefined) {
+-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+-    if (email === '') {
+-      messages.push('email is required');
+-    } else if (!EMAIL_PATTERN.test(email)) {
+-      messages.push('email is invalid');
+-    } else {
+-      changes.email = email;
+-    }
+-  }
+-
+-  if (body.name !== undefined) {
+-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+-    if (name === '') {
+-      messages.push('name is required');
+-    } else if (name.length > MAX_NAME_LENGTH) {
+-      messages.push('name must be at most 80 characters');
+-    } else {
+-      changes.name = name;
+-    }
+-  }
+-
+-  if (body.role !== undefined) {
+-    if (!ROLES.includes(body.role)) {
+-      messages.push('role is invalid');
+-    } else {
+-      changes.role = body.role;
+-    }
+-  }
+-
++  const { values: changes, messages } = validateUserChanges(request.body ?? {});
+   if (messages.length > 0) {
+     return validationFailed(messages);
+   }
+   if (Object.keys(changes).length === 0) {
+     return validationFailed(['no fields to update']);
+   }
+ 
+   const owner = changes.email && store.findUserByEmail(changes.email);
+diff --git a/src/userValidation.js b/src/userValidation.js
+new file mode 100644
+index 0000000..38c31ea
+--- /dev/null
++++ b/src/userValidation.js
+@@ -0,0 +1,82 @@
++const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
++const MAX_NAME_LENGTH = 80;
++const ROLES = ['owner', 'admin', 'member', 'viewer'];
++const INVITABLE_ROLES = ROLES.filter((role) => role !== 'owner');
++const DEFAULT_ROLE = 'member';
++
++// Each validate function returns { values, messages }: the normalized fields that passed, and one message per
++// field that failed.
++
++export function validateNewUser(body) {
++  return collect({
++    email: checkEmail(body.email),
++    name: checkRequiredName(body.name),
++    role: checkRole(body.role === undefined ? DEFAULT_ROLE : body.role, ROLES),
++  });
++}
++
++export function validateUserChanges(body) {
++  const checks = {};
++  if (body.email !== undefined) {
++    checks.email = checkEmail(body.email);
++  }
++  if (body.name !== undefined) {
++    checks.name = checkRequiredName(body.name);
++  }
++  if (body.role !== undefined) {
++    checks.role = checkRole(body.role, ROLES);
++  }
++  return collect(checks);
++}
++
++export function validateInvitation(body) {
++  return collect({
++    email: checkEmail(body.email),
++    // The invitee fills in their name when they accept, so an empty name is fine here.
++    name: checkName(body.name),
++    role: checkRole(body.role, INVITABLE_ROLES),
++  });
++}
++
++function collect(checks) {
++  const values = {};
++  const messages = [];
++  for (const [field, { value, message }] of Object.entries(checks)) {
++    if (message === undefined) {
++      values[field] = value;
++    } else {
++      messages.push(message);
++    }
++  }
++  return { values, messages };
++}
++
++function checkEmail(input) {
++  const email = trimmedText(input).toLowerCase();
++  if (email === '') {
++    return { message: 'email is required' };
++  }
++  return EMAIL_PATTERN.test(email) ? { value: email } : { message: 'email is invalid' };
++}
++
++function checkRequiredName(input) {
++  return trimmedText(input) === '' ? { message: 'name is required' } : checkName(input);
++}
++
++function checkName(input) {
++  const name = trimmedText(input);
++  return name.length > MAX_NAME_LENGTH
++    ? { message: `name must be at most ${MAX_NAME_LENGTH} characters` }
++    : { value: name };
++}
++
++function checkRole(role, allowedRoles) {
++  if (role === undefined) {
++    return { message: 'role is required' };
++  }
++  return allowedRoles.includes(role) ? { value: role } : { message: 'role is invalid' };
++}
++
++function trimmedText(input) {
++  return typeof input === 'string' ? input.trim() : '';
++}
+diff --git a/test/createUser.test.js b/test/createUser.test.js
+index a7c28df..adc0748 100644
+--- a/test/createUser.test.js
++++ b/test/createUser.test.js
+@@ -21,8 +21,37 @@ test('rejects an unknown role', () => {
+   assert.deepEqual(result.body.messages, ['role is invalid']);
+ });
+ 
+ test('answers 409 when the email is taken', () => {
+   const result = createUser(storeWith(ann()), { body: { email: 'ANN@example.com', name: 'Other Ann' } });
+   assert.equal(result.status, 409);
+   assert.equal(result.body.message, 'email already in use');
+ });
++
++test('reports every failing field in the order email, name, role', () => {
++  const result = createUser(storeWith(), { body: { email: 'nope', name: ' ', role: null } });
++  assert.equal(result.status, 400);
++  assert.deepEqual(result.body.messages, ['email is invalid', 'name is required', 'role is invalid']);
++});
++
++test('requires email and name when the body is missing', () => {
++  const result = createUser(storeWith(), {});
++  assert.deepEqual(result.body.messages, ['email is required', 'name is required']);
++});
++
++test('treats a non-string email and name as missing', () => {
++  const result = createUser(storeWith(), { body: { email: 42, name: 42 } });
++  assert.deepEqual(result.body.messages, ['email is required', 'name is required']);
++});
++
++test('accepts a name of 80 characters after trimming and rejects 81', () => {
++  const createNamed = (name) => createUser(storeWith(), { body: { email: 'ann@example.com', name } });
++  assert.equal(createNamed(` ${'a'.repeat(80)} `).status, 201);
++  assert.deepEqual(createNamed('a'.repeat(81)).body.messages, ['name must be at most 80 characters']);
++});
++
++test('accepts every documented role', () => {
++  for (const role of ['owner', 'admin', 'member', 'viewer']) {
++    const result = createUser(storeWith(), { body: { email: 'ann@example.com', name: 'Ann', role } });
++    assert.equal(result.body.role, role);
++  }
++});
+diff --git a/test/inviteUser.test.js b/test/inviteUser.test.js
+index b4517c9..b9e59d9 100644
+--- a/test/inviteUser.test.js
++++ b/test/inviteUser.test.js
+@@ -13,8 +13,58 @@ test('requires a role', () => {
+   const result = inviteUser(storeWith(), { body: { email: 'bob@example.com' } });
+   assert.deepEqual(result.body.messages, ['role is required']);
+ });
+ 
+ test('answers 409 when a user already has the email', () => {
+   const result = inviteUser(storeWith(ann()), { body: { email: 'ann@example.com', role: 'member' } });
+   assert.equal(result.status, 409);
+ });
++
++test('stores a missing or blank name as an empty string', () => {
++  for (const name of [undefined, null, '', '  ']) {
++    const result = inviteUser(storeWith(), { body: { email: 'bob@example.com', name, role: 'member' } });
++    assert.equal(result.status, 201);
++    assert.equal(result.body.name, '');
++  }
++});
++
++test('accepts a name of 80 characters and rejects 81', () => {
++  const inviteNamed = (name) => inviteUser(storeWith(), { body: { email: 'bob@example.com', name, role: 'member' } });
++  assert.equal(inviteNamed('a'.repeat(80)).status, 201);
++  assert.deepEqual(inviteNamed('a'.repeat(81)).body.messages, ['name must be at most 80 characters']);
++});
++
++test('grants every role except owner', () => {
++  const inviteAs = (role) => inviteUser(storeWith(), { body: { email: 'bob@example.com', role } });
++  for (const role of ['admin', 'member', 'viewer']) {
++    assert.equal(inviteAs(role).status, 201);
++  }
++  for (const role of ['owner', 'god', null]) {
++    assert.deepEqual(inviteAs(role).body.messages, ['role is invalid']);
++  }
++});
++
++test('requires email and role when the body is missing', () => {
++  assert.deepEqual(inviteUser(storeWith(), {}).body.messages, ['email is required', 'role is required']);
++});
++
++test('rejects a malformed email', () => {
++  const result = inviteUser(storeWith(), { body: { email: 'nope', role: 'member' } });
++  assert.deepEqual(result.body.messages, ['email is invalid']);
++});
++
++test('stores the email in lowercase', () => {
++  const result = inviteUser(storeWith(), { body: { email: 'Bob@Example.com', role: 'member' } });
++  assert.equal(result.body.email, 'bob@example.com');
++});
++
++test('answers 409 when the email of a user differs only in case', () => {
++  const result = inviteUser(storeWith(ann()), { body: { email: 'ANN@example.com', role: 'member' } });
++  assert.equal(result.status, 409);
++});
++
++test('answers 409 when the email of a pending invitation differs only in case', () => {
++  const store = storeWith();
++  inviteUser(store, { body: { email: 'bob@example.com', role: 'member' } });
++  const result = inviteUser(store, { body: { email: 'BOB@example.com', role: 'member' } });
++  assert.equal(result.status, 409);
++});
+diff --git a/test/updateUser.test.js b/test/updateUser.test.js
+index 0d9af47..1e37b11 100644
+--- a/test/updateUser.test.js
++++ b/test/updateUser.test.js
+@@ -20,8 +20,37 @@ test('rejects a present but invalid email', () => {
+   assert.deepEqual(result.body.messages, ['email is invalid']);
+ });
+ 
+ test('answers 409 when the email belongs to another user', () => {
+   const store = storeWith(ann(), ann({ email: 'bob@example.com', name: 'Bob' }));
+   const result = updateUser(store, { params: { id: '2' }, body: { email: 'Ann@example.com' } });
+   assert.equal(result.status, 409);
+ });
++
++test('changes all fields, storing the email trimmed and in lowercase', () => {
++  const body = { email: ' Anna@Example.com ', name: 'Anna', role: 'owner' };
++  const result = updateUser(storeWith(ann()), { params: { id: '1' }, body });
++  assert.deepEqual(result.body, { id: 1, email: 'anna@example.com', name: 'Anna', role: 'owner' });
++});
++
++test('holds present fields to the same rules as creating', () => {
++  const update = (body) => updateUser(storeWith(ann()), { params: { id: '1' }, body }).body.messages;
++  assert.deepEqual(update({ email: null, name: null, role: null }), [
++    'email is required',
++    'name is required',
++    'role is invalid',
++  ]);
++  assert.deepEqual(update({ name: 'a'.repeat(81) }), ['name must be at most 80 characters']);
++});
++
++test('rejects a body without any known field', () => {
++  const update = (body) => updateUser(storeWith(ann()), { params: { id: '1' }, body }).body.messages;
++  assert.deepEqual(update(undefined), ['no fields to update']);
++  assert.deepEqual(update({ nickname: 'Annie' }), ['no fields to update']);
++});
++
++test('changes nothing when one of the fields is invalid', () => {
++  const store = storeWith(ann());
++  const result = updateUser(store, { params: { id: '1' }, body: { name: 'Anna', role: 'god' } });
++  assert.equal(result.status, 400);
++  assert.equal(store.getUser(1).name, 'Ann Lee');
++});

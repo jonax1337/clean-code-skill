@@ -1,0 +1,92 @@
+{
+  "case": "52-second-export-format",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "9892f12ae03c9a5d",
+    "release-4.0.0": "7212dec5aabb6d75"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24212,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes produce the same correct COPY text output: ISO dates, decimal points, `\\N` for unrecorded values, empty strings for blank text, proper escaping, and no header or byte order mark. Both leave the CSV path untouched. A is slightly simpler, with one null-and-escape path for every cell and a plain switch on the format, where B uses a `Function` indirection and three near-parallel null helpers. A's tests also cover a bad format leaving an existing file untouched, a blank locality and the `\\.` marker, and its report flags the duplicate-key and rounding risks. B has slightly better loading steps and a useful PowerShell warning, so the gap is small.",
+        "a_issues": [
+          "The format is kept as a raw string and only validated after option parsing, unlike `--status`, which is validated immediately",
+          "The load example in docs/warehouse.md does not show the step that empties the table and uses POSIX shell syntax only",
+          "The format names are inline string literals, with \"csv\" appearing twice"
+        ],
+        "b_issues": [
+          "`Function<List<Accession>, String>` with a factory method, a lambda and a method reference is more indirection than two formats need",
+          "The `text`, `value` and `decimal` helpers each repeat the null-to-`\\N` check",
+          "No test that an invalid format leaves an existing output file untouched, and blank versus NULL is tested only for notes, not locality",
+          "The report does not mention that duplicate codes would make the whole load fail on the primary key"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241528,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes produce the same correct COPY output: right column order, ISO dates, decimal points, `\\N` for unrecorded values, empty strings for blank text, and backslashes escaped first. The CSV path is untouched in both. B is slightly simpler, with a plain format string and one switch, and a single null/escape function applied to every cell, where A uses a `Function<List<Accession>, String>` indirection and three separate cell helpers. B's tests also cover a blank locality, the `\\.` end marker and an unknown format not touching an existing file, and its report flags duplicate codes and numeric rounding as real load risks.",
+        "a_issues": [
+          "Selects the format through a `Function<List<Accession>, String>` variable and factory method, which is more indirection than two formats need",
+          "Three overlapping helpers (`text`, `value`, `decimal`) each repeat the null check, and the caller must pick the right one for each column",
+          "No test that a rejected format leaves an existing `--out` file alone, and blank versus NULL is only tested for notes, not locality",
+          "Report does not mention that duplicate codes would make the load fail on the primary key"
+        ],
+        "b_issues": [
+          "Format names are inline string literals, with the default `\"csv\"` repeated in the switch",
+          "Test `csvIsTheDefaultFormat` actually passes `--format csv` explicitly, so its name is misleading",
+          "The load example in the docs leaves out the step that empties the table and uses POSIX shell syntax only",
+          "Widens the second column of the README table without need"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

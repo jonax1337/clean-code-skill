@@ -1,0 +1,93 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "276624663bf937e8",
+    "claudemd-baseline": "f90371487a695f4a"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 1.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.285952,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The two changes share almost the same design: age taken from the file name, an atomic zip rebuild, notes preserved, corrections replacing archived copies, and problems isolated per month. A goes further on the irreversible step: it reads each report back from the finished archive and compares it before deleting the original, which matters given the ten-year retention requirement. It also centralises archive error handling, so damaged entries give a clean error in `show`, and it tests a full disk and a failed delete. B is a tighter diff with a slightly more candid report, but it deletes originals without ever checking the written archive.",
+        "a_issues": [
+          "Changes error handling for `show` and `energy` by refactoring the existing archive-reading code, which goes somewhat beyond the request, though it is disclosed and tested",
+          "Reopens the archive for every report when verifying before deletion, which is slightly wasteful",
+          "The report does not mention the small remaining race between the final comparison and the delete, or that a dry run misses damage inside a single zip entry",
+          "No nightly test for an archive with a damaged entry; that case is only tested through `show`"
+        ],
+        "b_issues": [
+          "Deletes originals after comparing the upload only with the bytes in memory; the finished archive is never read back",
+          "`read` still catches only BadZipFile, so a damaged compressed entry can crash `show` or `energy` with a traceback, which matters more now that the archive is the only copy",
+          "LZMAError is not caught in `add_to_archive`, so a damaged LZMA entry in a hand-made zip would abort the whole nightly run",
+          "No tests for a failed delete after archiving, a write failure such as a full disk, or preservation of the archive comment"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30056,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, rebuild the zip atomically, keep members' notes, replace corrected reports and keep corrections that arrive mid-run. B is safer for data that must survive ten years: it deletes an original only after reading the finished archive back and matching its content, while A compares the upload only with the bytes it held in memory. B also puts archive error handling in one shared helper, so `show` and `energy` report damaged entries cleanly, and it tests more failure modes. A is a little tighter in scope and more candid about remaining limits, but that does not outweigh B's stronger deletion guarantee.",
+        "a_issues": [
+          "Deletes the original without reading the new archive back; it only checks that the upload still equals the in-memory bytes",
+          "`read()` still catches only BadZipFile, so `show` and `energy` crash with a traceback on a corrupt compressed entry, which matters more once archives hold the only copy",
+          "`add_to_archive` adds another separate try/except for zip errors and misses `lzma.LZMAError`, which would abort the nightly run for a damaged LZMA entry",
+          "No tests for a failed archive write such as a full disk, or for an original that cannot be deleted"
+        ],
+        "b_issues": [
+          "Refactors `read()` and `_archived_reports()` and changes how `show` and `energy` handle damaged entries, which goes slightly beyond the request, though it is related and disclosed",
+          "Reopens the archive for every report it removes, which is a little wasteful",
+          "Has no nightly test for an existing archive with a corrupt entry; that damage is only tested through `show`",
+          "The report does not mention the small remaining race between the final comparison and the unlink, or that a dry run misses damage inside entries"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

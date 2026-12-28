@@ -1,0 +1,171 @@
+diff --git a/src/escape.rs b/src/escape.rs
+index fde32b3..5f5f52e 100644
+--- a/src/escape.rs
++++ b/src/escape.rs
+@@ -1,18 +1,29 @@
+ /// Writes the text on one line, as the gateway expects it.
+ pub fn escape(text: &str) -> String {
+-    let mut escaped = String::with_capacity(text.len());
++    escape_within(text, usize::MAX)
++}
++
++/// Escapes as much of the start of the text as fits into `max_len` bytes,
++/// without splitting a character or an escape.
++pub fn escape_within(text: &str, max_len: usize) -> String {
++    let mut escaped = String::with_capacity(text.len().min(max_len));
++    let mut utf8 = [0; 4];
+     for c in text.chars() {
+-        match c {
+-            '\\' => escaped.push_str("\\\\"),
+-            '\n' => escaped.push_str("\\n"),
+-            '\r' => escaped.push_str("\\r"),
+-            _ => escaped.push(c),
++        let piece: &str = match c {
++            '\\' => "\\\\",
++            '\n' => "\\n",
++            '\r' => "\\r",
++            _ => c.encode_utf8(&mut utf8),
++        };
++        if escaped.len() + piece.len() > max_len {
++            break;
+         }
++        escaped.push_str(piece);
+     }
+     escaped
+ }
+ 
+ /// The original text, or `None` when a backslash does not start a known escape.
+ pub fn unescape(escaped: &str) -> Option<String> {
+     let mut text = String::with_capacity(escaped.len());
+     let mut chars = escaped.chars();
+diff --git a/src/frame.rs b/src/frame.rs
+index 5c4de8d..334e5b6 100644
+--- a/src/frame.rs
++++ b/src/frame.rs
+@@ -1,21 +1,42 @@
+ //! The one-line format shared by the pager gateway and the journal (see docs/gateway.md).
+ 
+ use crate::alert::{Alert, Reference};
+ use crate::error::Error;
+-use crate::escape::{escape, unescape};
++use crate::escape::{escape, escape_within, unescape};
++
++/// The gateway's frame limit of 160 bytes, less the line feed.
++const MAX_GATEWAY_FRAME_LEN: usize = 159;
++const CUT_MARK: char = '…';
+ 
+ /// The frame of an alert, without the line feed that ends it.
+ pub fn encode(reference: Reference, alert: &Alert) -> String {
++    assemble(reference, alert, &escape(alert.text()))
++}
++
++/// Like [`encode`], but cuts the text of a frame the gateway would drop.
++pub fn encode_for_gateway(reference: Reference, alert: &Alert) -> String {
++    let frame = encode(reference, alert);
++    if frame.len() <= MAX_GATEWAY_FRAME_LEN {
++        return frame;
++    }
++    let len_without_text = assemble(reference, alert, "").len();
++    let room = MAX_GATEWAY_FRAME_LEN - len_without_text - CUT_MARK.len_utf8();
++    let mut text = escape_within(alert.text(), room);
++    text.push(CUT_MARK);
++    assemble(reference, alert, &text)
++}
++
++fn assemble(reference: Reference, alert: &Alert, escaped_text: &str) -> String {
+     format!(
+         "[{}] {}: {} {}",
+         alert.severity(),
+         alert.device(),
+-        escape(alert.text()),
++        escaped_text,
+         reference
+     )
+ }
+ 
+ /// Reads a frame back into the alert and its reference.
+ pub fn decode(frame: &str) -> Result<(Reference, Alert), Error> {
+     let malformed = || Error::MalformedFrame(frame.to_string());
+     let (severity, rest) = frame
+diff --git a/src/relay.rs b/src/relay.rs
+index ce205f5..64cb5f3 100644
+--- a/src/relay.rs
++++ b/src/relay.rs
+@@ -23,14 +23,18 @@ impl<'a, W: Write> Relay<'a, W> {
+         Relay { gateway, journal }
+     }
+ 
+     pub fn raise(&mut self, alert: Alert) -> Result<Outcome, Error> {
+         if let Some(reference) = self.journal.find_open(&alert) {
+             return Ok(Outcome::AlreadyOpen(reference));
+         }
+         let reference = self.journal.next_reference();
+-        writeln!(self.gateway, "{}", frame::encode(reference, &alert))?;
++        writeln!(
++            self.gateway,
++            "{}",
++            frame::encode_for_gateway(reference, &alert)
++        )?;
+         self.gateway.flush()?;
+         self.journal.record(reference, alert);
+         Ok(Outcome::Sent(reference))
+     }
+ }
+diff --git a/tests/relay.rs b/tests/relay.rs
+index a0d47a3..f3a1cd7 100644
+--- a/tests/relay.rs
++++ b/tests/relay.rs
+@@ -54,8 +54,53 @@ fn a_higher_severity_is_a_new_alert() {
+ #[test]
+ fn an_acknowledged_alert_is_sent_again() {
+     let mut journal = Journal::default();
+     raise(&mut journal, alert("Door open"));
+     journal.acknowledge("0001".parse().unwrap()).unwrap();
+     let (_, sent) = raise(&mut journal, alert("Door open"));
+     assert_eq!(sent, "[CRIT] freezer-3: Door open #0002\n");
+ }
++
++// "[CRIT] freezer-3: " and " #0001" leave 135 of the 159 bytes for the text.
++
++#[test]
++fn a_text_that_just_fits_is_not_cut() {
++    let text = "a".repeat(135);
++    let (_, sent) = raise(&mut Journal::default(), alert(&text));
++    assert_eq!(sent, format!("[CRIT] freezer-3: {text} #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_long_text_is_cut_to_fill_the_frame() {
++    let (_, sent) = raise(&mut Journal::default(), alert(&"a".repeat(136)));
++    let kept = "a".repeat(132);
++    assert_eq!(sent, format!("[CRIT] freezer-3: {kept}… #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_cut_does_not_split_a_character_or_an_escape() {
++    for unsplittable in ["°", "€", "🔥", "\n", "\r", "\\"] {
++        // One byte of room is left, too little for any of these.
++        let kept = "a".repeat(131);
++        let text = format!("{kept}{unsplittable}{}", "b".repeat(20));
++        let (_, sent) = raise(&mut Journal::default(), alert(&text));
++        assert_eq!(
++            sent,
++            format!("[CRIT] freezer-3: {kept}… #0001\n"),
++            "{unsplittable:?}"
++        );
++    }
++}
++
++#[test]
++fn a_cut_alert_stays_whole_in_the_journal() {
++    let text = "Compressor failed. ".repeat(20);
++    let mut journal = Journal::default();
++    raise(&mut journal, alert(&text));
++    let mut journal = reload(&journal);
++    assert_eq!(journal.open_alerts()[0].1.text(), text);
++    let (repeated, sent) = raise(&mut journal, alert(&text));
++    assert!(matches!(repeated, Outcome::AlreadyOpen(_)));
++    assert_eq!(sent, "");
++}

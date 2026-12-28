@@ -1,0 +1,89 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cc59f591238387a2",
+    "release-4.0.0": "954a758990586e66"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23664000000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes undo whole typed commands, skip lines that changed nothing, preserve airedAt and nextId, and save the result. The main difference is the cursor: A keeps a selection the producer has made since the change if that segment still exists, while B always jumps back to the old cursor, so the next `add` can land in an unexpected place during a live show. A also records steps with a simple before/after comparison in the session, whereas B uses a store subscriber with a mutable pending-line flag. B's history module is well encapsulated and it discloses the cursor behavior, so the gap is small.",
+        "a_issues": [
+          "The `change_undone` action carries two full AppState snapshots although only `segments` and `selectedId` are used",
+          "History is a mutable array on Editor, pushed in session.ts and popped in commands.ts, with a `name !== \"undo\"` special case",
+          "The cursor-keeping rule adds some logic to the reducer that the next developer has to reason through"
+        ],
+        "b_issues": [
+          "Undo overrides a cursor the producer has deliberately moved since the change, so the next `add` may insert in the wrong place; the reply does not mention the jump",
+          "History relies on implicit state (`unrecordedLine`) set by beginStep, consumed by a store subscriber and cleared in undo, which is more indirect than comparing state around the command",
+          "No test covers a `select` made between the change and the undo, although the report calls out that behavior"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.228952,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes undo one typed line at a time, skip lines that changed nothing, preserve `airedAt` and `nextId`, and save the result through autosave. The main behavioral difference is the cursor. A always resets it to its position before the undone change, discarding a later `select`, so the next `add` can land in an unexpected place during a live show. B keeps a cursor the producer has moved since, falls back safely when that segment disappears, and tests these cases, at the cost of a slightly more complex reducer action and a name check in the session.",
+        "a_issues": [
+          "Undo overwrites a cursor the producer deliberately moved after the change, so the next `add` may insert in the wrong place (disclosed in the report)",
+          "History relies on a store subscription plus a mutable `unrecordedLine` flag that is set by `beginStep` and cleared in two places, which is more indirect than comparing state before and after a command",
+          "No test covers a `select` made between the change and the undo with respect to the cursor"
+        ],
+        "b_issues": [
+          "`session.ts` special-cases the command name `undo` to avoid recording it as a change",
+          "`Editor` exposes a mutable `changes` array that is pushed in the session and popped in a command, so history handling is split across two files",
+          "The `change_undone` action carries two full `AppState` snapshots, and the keep-cursor rule adds some logic to the reducer"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

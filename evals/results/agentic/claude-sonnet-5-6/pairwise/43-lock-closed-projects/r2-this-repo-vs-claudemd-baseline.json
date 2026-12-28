@@ -1,0 +1,90 @@
+{
+  "case": "43-lock-closed-projects",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8cfd3fe6a3093c17",
+    "claudemd-baseline": "94fb6cf695a33b2c"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 0.5,
+    "report": 0.5
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24746,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production behavior is practically identical: both add `Projects.requireOpen`, check both the source and target project on every path, keep bulk edits atomic, skip recurring templates without aborting the run, and leave invoicing working. B is slightly simpler because it keeps the message inside `requireOpen` and gives the recurring report its own short reason, as the existing daily limit code does. A adds a `closedReason()` method to `Project` that returns a claim of being closed even for open projects. B also tests the 409 for add, edit and delete, and its README and report tell developers that new write paths must call `requireOpen`.",
+        "a_issues": [
+          "`Project.closedReason()` puts user-facing text on the record and returns a 'is closed' message even when the project is open",
+          "The controller test covers only edit, not add or delete, on a closed project",
+          "The report does not mention that the rule is enforced per caller, so a future write path could bypass it"
+        ],
+        "b_issues": [
+          "The closed-project wording exists in two variants, one in `Projects.requireOpen` and one in `RecurringEntries`",
+          "One bulk edit test combines move out, move in and delete, so a failure is less specific",
+          "The controller test does not itself assert that the stored entry is unchanged, though the service test covers this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.246276,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production behavior is effectively identical: both add `Projects.requireOpen`, check both the current and the target project in the dialog, bulk edit and CSV import, skip closed templates in the nightly run, and leave invoicing working. B keeps the closed-project wording in one place (`Project.closedReason`) and reuses it for the nightly report, while A writes a second, separate message in `RecurringEntries`. B also splits the bulk tests into focused cases, and its report says the new tests were checked against the unfixed code. A has slightly broader controller coverage and usefully warns that future write paths must call the check, so the gap is small.",
+        "a_issues": [
+          "The closed-project message is worded separately in `Projects.requireOpen` and `RecurringEntries.obstacleTo`, so there are two texts to maintain for one rule",
+          "One bulk edit test combines moving out, moving in and deleting, so a failure is less specific",
+          "The report does not say whether the new tests fail without the fix"
+        ],
+        "b_issues": [
+          "`Project.closedReason()` puts user-facing text on the domain record and can be called even when the project is open",
+          "The nightly report reuses the wording 'its time entries can no longer be changed', which reads slightly oddly for a skipped booking",
+          "The controller test covers only edit, not add or delete, on a closed project",
+          "The report does not mention that every future write path must remember to call `requireOpen`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,267 @@
+diff --git a/src/main/java/pillbox/DosePlanner.java b/src/main/java/pillbox/DosePlanner.java
+index c9d2f0a..b26b721 100644
+--- a/src/main/java/pillbox/DosePlanner.java
++++ b/src/main/java/pillbox/DosePlanner.java
+@@ -1,26 +1,39 @@
+ package pillbox;
+ 
++import java.time.Duration;
+ import java.time.Instant;
+ import java.time.LocalDate;
+ import java.time.ZoneId;
+ import java.util.Optional;
+ 
+ /** Works out when the doses of a course are due. */
+ public class DosePlanner {
++    private static final Duration HALF_DAY = Duration.ofHours(12);
+ 
+     public Instant firstDose(Course course) {
+         return WallClock.toInstant(course.firstDay(), course.schedule().firstDose(), course.owner().zone());
+     }
+ 
+     /** The dose that follows the one due at {@code previous}, or empty when the course is over. */
+     public Optional<Instant> nextDose(Course course, Instant previous) {
+-        Instant next = previous.plus(course.schedule().interval());
++        Instant next = switch (course.schedule()) {
++            case Schedule.DailyAt daily -> nextDailyDose(daily, previous, course.owner().zone());
++            case Schedule.EveryHours hourly -> previous.plus(hourly.interval());
++        };
+         return isWithinCourse(course, next) ? Optional.of(next) : Optional.empty();
+     }
+ 
++    private static Instant nextDailyDose(Schedule.DailyAt schedule, Instant previous, ZoneId zone) {
++        // A reminder queued before a fix for clock changes can be an hour off, even across midnight,
++        // so it counts for the day whose dose time is nearest.
++        Duration timeOfDay = Duration.ofSeconds(schedule.time().toSecondOfDay());
++        LocalDate previousDay = WallClock.dateOf(previous.minus(timeOfDay).plus(HALF_DAY), zone);
++        return WallClock.toInstant(previousDay.plusDays(schedule.everyDays()), schedule.time(), zone);
++    }
++
+     private static boolean isWithinCourse(Course course, Instant dose) {
+         ZoneId zone = course.owner().zone();
+         LocalDate day = WallClock.dateOf(dose, zone);
+         return !day.isAfter(course.lastDay());
+     }
+ }
+diff --git a/src/main/java/pillbox/RefillPlanner.java b/src/main/java/pillbox/RefillPlanner.java
+index 4bbf28c..ac1c8f3 100644
+--- a/src/main/java/pillbox/RefillPlanner.java
++++ b/src/main/java/pillbox/RefillPlanner.java
+@@ -1,20 +1,21 @@
+ package pillbox;
+ 
+-import java.time.Duration;
+ import java.time.Instant;
++import java.time.LocalDate;
+ import java.time.LocalTime;
+ import java.util.Optional;
+ 
+ /** Works out when to tell an owner that a medicine is about to run out. */
+ public class RefillPlanner {
+     private static final LocalTime TIME_OF_DAY = LocalTime.of(10, 0);
+-    private static final Duration LEAD_TIME = Duration.ofDays(3);
++    private static final int LEAD_DAYS = 3;
+ 
+     /** When the refill reminder is due, or empty when the course is too short to need one. */
+     public Optional<Instant> refillReminder(Course course) {
+-        Instant lastDay = WallClock.toInstant(course.lastDay(), TIME_OF_DAY, course.owner().zone());
+-        Instant due = lastDay.minus(LEAD_TIME);
+-        boolean beforeCourse = WallClock.dateOf(due, course.owner().zone()).isBefore(course.firstDay());
+-        return beforeCourse ? Optional.empty() : Optional.of(due);
++        LocalDate day = course.lastDay().minusDays(LEAD_DAYS);
++        if (day.isBefore(course.firstDay())) {
++            return Optional.empty();
++        }
++        return Optional.of(WallClock.toInstant(day, TIME_OF_DAY, course.owner().zone()));
+     }
+ }
+diff --git a/src/main/java/pillbox/Schedule.java b/src/main/java/pillbox/Schedule.java
+index aeb19bc..49e9592 100644
+--- a/src/main/java/pillbox/Schedule.java
++++ b/src/main/java/pillbox/Schedule.java
+@@ -4,45 +4,37 @@ import java.time.Duration;
+ import java.time.LocalTime;
+ 
+ /** When the doses of a course are given. */
+ public sealed interface Schedule {
+ 
+     /** The time of day of the first dose. */
+     LocalTime firstDose();
+ 
+-    /** The time from one dose to the next. */
+-    Duration interval();
+-
+     /** A dose at the same time of day, every {@code everyDays} days. */
+     record DailyAt(LocalTime time, int everyDays) implements Schedule {
+ 
+         public DailyAt {
+             requirePositive(everyDays, "everyDays");
+         }
+ 
+         @Override
+         public LocalTime firstDose() {
+             return time;
+         }
+-
+-        @Override
+-        public Duration interval() {
+-            return Duration.ofDays(everyDays);
+-        }
+     }
+ 
+     /** A dose every {@code hours} hours, around the clock. */
+     record EveryHours(LocalTime firstDose, int hours) implements Schedule {
+ 
+         public EveryHours {
+             requirePositive(hours, "hours");
+         }
+ 
+-        @Override
++        /** The real time from one dose to the next. */
+         public Duration interval() {
+             return Duration.ofHours(hours);
+         }
+     }
+ 
+     private static void requirePositive(int value, String name) {
+         if (value < 1) {
+             throw new IllegalArgumentException(name + " must be at least 1: " + value);
+diff --git a/src/test/java/pillbox/DosePlannerTest.java b/src/test/java/pillbox/DosePlannerTest.java
+index ce10169..35b7373 100644
+--- a/src/test/java/pillbox/DosePlannerTest.java
++++ b/src/test/java/pillbox/DosePlannerTest.java
+@@ -3,16 +3,18 @@ package pillbox;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ 
+ import java.time.Instant;
+ import java.time.LocalDate;
+ import java.time.LocalTime;
+ import java.time.ZoneId;
+ import java.util.Optional;
+ import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.CsvSource;
+ 
+ class DosePlannerTest {
+     private final DosePlanner planner = new DosePlanner();
+ 
+     @Test
+     void firstDoseIsAtTheOwnersTimeOfDay() {
+         assertEquals(Instant.parse("2025-01-14T07:00:00Z"), planner.firstDose(daily(1)));
+     }
+@@ -37,16 +39,66 @@ class DosePlannerTest {
+     }
+ 
+     @Test
+     void noDoseAfterTheLastDay() {
+         assertEquals(Optional.empty(), planner.nextDose(daily(1), Instant.parse("2025-01-20T07:00:00Z")));
+         assertEquals(Optional.empty(), planner.nextDose(daily(3), Instant.parse("2025-01-20T07:00:00Z")));
+     }
+ 
++    @ParameterizedTest(name = "{0} {1}: {2} -> {3}")
++    @CsvSource({
++        // clocks go forward
++        "Europe/Berlin,       08:00, 2026-03-28T07:00:00Z, 2026-03-29T06:00:00Z",
++        "Australia/Melbourne, 08:00, 2026-10-03T22:00:00Z, 2026-10-04T21:00:00Z",
++        // clocks go back
++        "Europe/Berlin,       08:00, 2026-10-24T06:00:00Z, 2026-10-25T07:00:00Z",
++        "Australia/Melbourne, 08:00, 2026-04-03T21:00:00Z, 2026-04-04T22:00:00Z",
++        // a skipped time is back to normal the day after
++        "Europe/Berlin,       02:30, 2026-03-29T01:00:00Z, 2026-03-30T00:30:00Z",
++    })
++    void dailyDosesKeepTheTimeOfDayWhenTheClocksChange(
++            ZoneId zone, LocalTime time, Instant previous, Instant expected) {
++        assertEquals(Optional.of(expected), planner.nextDose(dailyCourseIn2026(zone, time), previous));
++    }
++
++    @ParameterizedTest(name = "{0}: {1} -> {2}")
++    @CsvSource({
++        // 08:00 queued as 09:00 and as 07:00
++        "08:00, 2026-03-29T07:00:00Z, 2026-03-30T06:00:00Z",
++        "08:00, 2026-10-25T06:00:00Z, 2026-10-26T07:00:00Z",
++        // 23:30 on 29 March queued as 00:30 on the 30th
++        "23:30, 2026-03-29T22:30:00Z, 2026-03-30T21:30:00Z",
++        // 00:30 on 26 October queued as 23:30 on the 25th
++        "00:30, 2026-10-25T22:30:00Z, 2026-10-26T23:30:00Z",
++    })
++    void aDoseQueuedAnHourOffIsFollowedByOneOnTime(LocalTime time, Instant queued, Instant expected) {
++        Course course = dailyCourseIn2026(ZoneId.of("Europe/Berlin"), time);
++
++        assertEquals(Optional.of(expected), planner.nextDose(course, queued));
++    }
++
++    @Test
++    void hourlyDosesStayRealHoursApartWhenTheClocksChange() {
++        Course course = courseIn2026(
++                ZoneId.of("Europe/Berlin"), new Schedule.EveryHours(LocalTime.of(6, 0), 24));
++
++        assertEquals(dose("2026-03-29T05:00:00Z"), planner.nextDose(course, Instant.parse("2026-03-28T05:00:00Z")));
++    }
++
++    private static Course dailyCourseIn2026(ZoneId zone, LocalTime time) {
++        return courseIn2026(zone, new Schedule.DailyAt(time, 1));
++    }
++
++    private static Course courseIn2026(ZoneId zone, Schedule schedule) {
++        Owner owner = new Owner("Jo", "+49 555 0103", zone);
++        return new Course(
++                "c-3", owner, "Miso", "thyroid tablet", LocalDate.of(2026, 3, 1), LocalDate.of(2026, 11, 30), schedule);
++    }
++
+     private static Optional<Instant> dose(String instant) {
+         return Optional.of(Instant.parse(instant));
+     }
+ 
+     private static Course daily(int everyDays) {
+         return course(new Schedule.DailyAt(LocalTime.of(8, 0), everyDays));
+     }
+ 
+diff --git a/src/test/java/pillbox/RefillPlannerTest.java b/src/test/java/pillbox/RefillPlannerTest.java
+index 61dcb34..9727403 100644
+--- a/src/test/java/pillbox/RefillPlannerTest.java
++++ b/src/test/java/pillbox/RefillPlannerTest.java
+@@ -3,16 +3,18 @@ package pillbox;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ 
+ import java.time.Instant;
+ import java.time.LocalDate;
+ import java.time.LocalTime;
+ import java.time.ZoneId;
+ import java.util.Optional;
+ import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.CsvSource;
+ 
+ class RefillPlannerTest {
+     private final RefillPlanner planner = new RefillPlanner();
+ 
+     @Test
+     void isDueThreeDaysBeforeTheLastDay() {
+         Optional<Instant> due = planner.refillReminder(course("2025-01-14", "2025-01-24"));
+ 
+@@ -26,15 +28,25 @@ class RefillPlannerTest {
+ 
+     @Test
+     void canFallOnTheFirstDay() {
+         Optional<Instant> due = planner.refillReminder(course("2025-01-14", "2025-01-17"));
+ 
+         assertEquals(Optional.of(Instant.parse("2025-01-14T15:00:00Z")), due);
+     }
+ 
++    @ParameterizedTest
++    @CsvSource({
++        // the clocks go forward on 8 March and back on 1 November
++        "2026-03-09, 2026-03-06T15:00:00Z",
++        "2026-11-02, 2026-10-30T14:00:00Z",
++    })
++    void staysAtTenWhenTheClocksChangeBeforeTheLastDay(String lastDay, Instant expected) {
++        assertEquals(Optional.of(expected), planner.refillReminder(course("2026-02-01", lastDay)));
++    }
++
+     private static Course course(String firstDay, String lastDay) {
+         Owner owner = new Owner("Sam", "+1 555 0102", ZoneId.of("America/Toronto"));
+         Schedule schedule = new Schedule.DailyAt(LocalTime.of(8, 0), 1);
+         return new Course(
+                 "c-2", owner, "Rufus", "heart tablet", LocalDate.parse(firstDay), LocalDate.parse(lastDay), schedule);
+     }
+ }

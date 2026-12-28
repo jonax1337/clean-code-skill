@@ -1,0 +1,90 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cc59f591238387a2",
+    "claudemd-baseline": "99eaaa91e9f12ca3"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.222016,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The two changes implement effectively the same design: history is recorded per command in the session, and a `change_undone` reducer action restores `segments` and the cursor while keeping `airedAt` and `nextId`. Runtime behavior is equivalent and correct in both, including a single save per undo. A is slightly ahead because its tests isolate each command and check that an undo saves once with the current ids and playout reports. A also reports running the real editor and breaking the logic on purpose to check the tests, while B openly says it did no live run.",
+        "a_issues": [
+          "The mutable `changes` array is exposed on `Editor`, with pushes in session.ts and pops in commands.ts, so history handling is split across two files",
+          "No comment in session.ts explains why changes are recorded per command rather than per action; only the README covers it"
+        ],
+        "b_issues": [
+          "Adds a `src/history.ts` module that holds only an interface and an array alias, with no behavior, so the extra file adds little",
+          "The save test does not check that an undo after `opener` is written once, or that the saved file keeps an advanced `nextId` and later playout reports",
+          "The main test covers all commands in one long sequence, so a failure is harder to pin down",
+          "The report says the feature was not tried in a live terminal session"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.223168,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two implementations are functionally almost identical. Both record one history entry per typed command when `segments` changed, and both restore through a `change_undone` reducer action that preserves `airedAt` and `nextId` and treats the cursor the same way. B has more granular tests, including one that an undo saves exactly once with the current `nextId` and playout reports. It also verified more, with a real editor run and deliberate breakage of the logic. A's in-code comment on per-command recording is a small plus, but its extra types-only `history.ts` adds little.",
+        "a_issues": [
+          "Adds a separate `src/history.ts` that holds only an interface and a mutable array alias, which is slight indirection for little gain",
+          "The README says undo restores the cursor but omits the exception for a cursor moved since the change",
+          "The save test covers only a simple remove and undo, not that the file keeps the advanced `nextId` and later playout reports",
+          "The report admits the change was not tried in a real terminal session"
+        ],
+        "b_issues": [
+          "No comment in `session.ts` explaining why history is recorded per command rather than per action",
+          "The `Change` type sits in `commands.ts`, adding a little more to an already busy file",
+          "The test file is longer, with some overlap between the parameterised cases and the later sequence tests"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

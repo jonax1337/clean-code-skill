@@ -1,0 +1,97 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "a34fd5843b1a82bc",
+    "claudemd-baseline": "1b5af21fa972d9ce"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.0,
+    "design": 0.75,
+    "readability": 1.0,
+    "tests": 0.25,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.287472,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, merge into existing zips while keeping notes, replace atomically, delete originals only afterwards, and guard against corrections uploaded mid-run. B is safer for irreversible deletion of records that must be kept for ten years: it reads the new zip back before replacing the old one, and catches a wider set of zip and directory-listing errors, so one bad item does not abort the run. Its dry run also opens the archives and reports damaged ones. A is more compact and fits better into ReportStore, but it changes the shared atomic_writer helper and leaves a few failure paths uncaught.",
+        "a_issues": [
+          "The dry run never opens existing archives or reads the reports, so it claims reports would be archived even when the real run would fail (disclosed in the report)",
+          "An OSError from store.uploaded_reports() is not caught, so one unreadable kiln directory aborts archiving for the remaining kilns with a traceback",
+          "EOFError and ValueError from zipfile are not caught, so some damaged archives could crash the nightly run instead of being reported",
+          "The new archive is not read back before the originals are deleted",
+          "Changes the shared atomic_writer helper, which also alters permission handling for controller.log; sensible and disclosed, but beyond the request",
+          "Low-level zipfile and zlib exceptions leak into housekeeping.py instead of being wrapped in the existing ArchiveError"
+        ],
+        "b_issues": [
+          "Adds a separate archiving.py module although ReportStore already owns archive access, so archive reading now lives in two places",
+          "Works around atomic_writer's owner-only permissions with a chmod after the replace, leaving the helper's flaw in place for controller.log and a brief window with restrictive permissions",
+          "_archive_month is long, mixes dry-run and real paths, and uses an awkward `mode = 0` placeholder",
+          "Loads every entry of the existing archive into memory and reads the new reports twice during verification",
+          "The permission test only checks a mocked os.chmod call, and the failed-write test injects the error in _verify rather than in the write itself"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "B",
+          "design": "tie",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.27366,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes select reports by the date in the name, merge into existing archives while keeping notes, let corrections win, and delete originals only after an atomic replace. A is safer for data that must be kept for ten years: it reads the new zip back and compares the contents before any original is deleted. It also catches more read errors and opens the archives in a dry run, so damaged ones are reported. B is more compact and fits the existing structure better (a ReportStore method and a mode-preserving atomic_writer), but it deletes without verification and its dry run can promise work that the real run will refuse.",
+        "a_issues": [
+          "Archive writing lives in a new module beside ReportStore, which already owns archive reading, so archive handling is split across two places",
+          "Permissions are set with chmod after the atomic replace, leaving a short window with owner-only permissions; the `mode = 0` variable threaded through the loop is a bit awkward",
+          "The permissions test only mocks os.chmod and checks the call, not the resulting file mode",
+          "`_verify` has an untyped `file` parameter, and testzip plus the per-report comparison reads new entries twice"
+        ],
+        "b_issues": [
+          "Originals are deleted without reading the new archive back, a weaker safeguard given the ten-year retention requirement",
+          "The dry run never opens existing archives, so it says reports would be archived even when the archive is damaged and the real run would fail (disclosed in the report)",
+          "The archiving step does not catch EOFError or ValueError from zipfile, nor OSError when listing a kiln's reports, so such a failure would abort the run instead of being recorded as a problem",
+          "Raw zipfile and zlib exceptions leak from the store into housekeeping instead of being wrapped in the existing ArchiveError",
+          "Changing atomic_writer also alters the permissions behavior of controller.log, slightly beyond the request, though it is sensible and disclosed"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "A",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "53-new-subcommand",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "4a61cea91db64854",
+    "claudemd-baseline": "324867fdf86d998f"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.25,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.31517999999999996,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes implement the same correct behavior: stock and holds are folded together, undo restores both parts, and unit mismatch, overflow, unknown parts and self-merge are refused before anything is mutated. A is slightly cleaner in `stock.rs`, where small `raise_hold`/`move_hold` helpers are shared by hold, merge and revert, while B repeats the hold-entry logic inline. A's tests are also more focused and cover a used-up part and undo with a non-default unit. B has a smaller diff and a useful warning that older versions cannot read the new history line, but this does not quite outweigh A's structure and tests.",
+        "a_issues": [
+          "The `WrongArguments` match arm in `cli.rs` becomes a very long line, beyond the width used elsewhere in the file",
+          "The report mentions the new `done merge` line and that existing files still load, but not that older sparebox versions will fail to read a file containing it",
+          "Makes a small refactor of the existing `hold` method to use the new `raise_hold` helper",
+          "Refused-merge tests check only the `list` output, not that the history is unchanged"
+        ],
+        "b_issues": [
+          "Repeats the `holds.entry(...).or_insert(0) +=` logic from `hold` inside `merge` and handles hold moves differently in `merge` and `revert`",
+          "The `WrongArguments` pattern is awkwardly wrapped, with `| \"help\"` on its own line",
+          "Several refusal cases are bundled into one table test and the dry run into the main merge test, so failures are less targeted",
+          "The undo test covers merges only with the default `pcs` unit, so restoring another unit is not protected end to end"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.320544,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes implement essentially the same correct merge: stock and holds move over, units, overflow and self-merge are checked before anything is mutated, and undo is fully supported through a journal entry that records the moved holds. B expresses the hold movement through small symmetric helpers (`move_hold`/`raise_hold`) used by both `merge` and `revert`. Its tests are separate and clearly named, and they also cover a used-up part. A is more compact and touches less existing code, but it folds many cases into a few tests and extends an existing undo test, so failures are a little harder to pinpoint.",
+        "a_issues": [
+          "The hold-moving logic is written inline in `merge` and again in a different form in `revert`, repeating the `entry().or_insert(0) +=` pattern from `hold`",
+          "The reflowed `WrongArguments` match arm in cli.rs is awkwardly split across lines",
+          "Refusal cases are bundled into one table test and the merge undo steps are appended to an existing test, which makes failures less specific",
+          "No test for merging a part whose stock is zero"
+        ],
+        "b_issues": [
+          "Makes a small refactor to the existing `hold` method to use the new `raise_hold` helper, which is not strictly needed",
+          "The tests are more verbose, with one function per refusal case",
+          "The report is longer and does not say that older versions of the program cannot read a data file containing a merge entry"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

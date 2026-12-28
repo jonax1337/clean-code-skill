@@ -1,0 +1,84 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..5a382f9 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. Shipped bags have left the shelf, so they are not set aside. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..6880cd9 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -1,25 +1,56 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ import { availableBySku } from "../src/availability.ts";
++import { recordShipment } from "../src/shipping.ts";
+ import { assam, mint, order, receipt } from "./support.ts";
+ 
+ test("open orders lower what is available", () => {
+   const available = availableBySku({
+     products: [assam, mint],
+     movements: [receipt("TEA-1", 50), receipt("TEA-2", 20)],
+     orders: [
+       order({ lines: [{ sku: "TEA-1", quantity: 10 }] }),
+       order({ id: "ORD-2", lines: [{ sku: "TEA-1", quantity: 5 }] }),
+     ],
+   });
+   assert.deepEqual([...available], [["TEA-1", 35], ["TEA-2", 20]]);
+ });
+ 
++test("bags that were already shipped are no longer reserved", () => {
++  const partlySent = order({
++    lines: [
++      { sku: "TEA-1", quantity: 10 },
++      { sku: "TEA-1", quantity: 6, note: "gift boxes" },
++      { sku: "TEA-2", quantity: 3 },
++    ],
++  });
++  const before = { products: [assam, mint], movements: [receipt("TEA-1", 50), receipt("TEA-2", 20)], orders: [partlySent] };
++  const after = recordShipment(before, "ORD-1", {
++    shippedOn: "2025-03-04",
++    items: [{ sku: "TEA-1", quantity: 12 }],
++  });
++  // 50 - 12 shipped - 4 still to be sent
++  assert.deepEqual([...availableBySku(after)], [["TEA-1", 34], ["TEA-2", 17]]);
++});
++
++test("a shipment with more than was ordered reserves nothing for that tea", () => {
++  const before = {
++    products: [assam],
++    movements: [receipt("TEA-1", 50)],
++    orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }, { sku: "TEA-2", quantity: 3 }] })],
++  };
++  const after = recordShipment(before, "ORD-1", {
++    shippedOn: "2025-03-04",
++    items: [{ sku: "TEA-1", quantity: 12 }],
++  });
++  assert.equal(availableBySku(after).get("TEA-1"), 38);
++});
++
+ test("cancelled orders reserve nothing", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 50)],
+     orders: [order({ status: "cancelled", lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), 50);
+ });

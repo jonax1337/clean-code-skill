@@ -1,0 +1,91 @@
+{
+  "case": "52-second-export-format",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "50ac0c3e7c419a98",
+    "this-repo": "6aa760ad1dac04bf"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.234568,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes produce the same correct pgcopy output: \\N for unrecorded values, empty strings for blank text, ISO dates, plain decimals, proper escaping and no header or BOM. Both leave the CSV path untouched. B selects the format with a single switch that maps names to writers, while A validates a string and then compares it again in a ternary. B's tests are more granular, covering an empty export, a literal \\N, CRLF and a negative altitude. Its report also says CSV output was compared byte for byte and flags the duplicate-code primary key risk without expanding scope.",
+        "a_issues": [
+          "The format is passed around as a raw string, validated in one place and compared again in a ternary, so adding a format means editing several spots",
+          "Every column in PgCopyWriter.line is wrapped in field(...) with a separate decimal helper, which is more repetitive than mapping once",
+          "Some tests bundle several behaviours, such as pgcopy to stdout plus status and file output in one test, and there is no test for an empty export",
+          "The report does not mention that duplicate accession codes would make the whole COPY fail on the primary key"
+        ],
+        "b_issues": [
+          "Function<List<Accession>, String> as the format type is slightly more abstract than two formats strictly need",
+          "The README says only 'see below' for FORMAT and leaves the NULL and blank semantics to docs/warehouse.md",
+          "The report is longer and ends with an open question about duplicate codes"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23137600000000003,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes produce the same correct pgcopy output: `\\N` for unrecorded values, empty strings for deliberate blanks, ISO dates, dot decimals, correct escaping, no header or BOM. Both leave the CSV path untouched. A is slightly ahead because it resolves the format directly to a writer function, while B validates a string and then compares it again in a ternary that falls back to CSV. A's tests are also more granular and better named, and its report raises a real load risk: duplicate codes would violate the table's primary key.",
+        "a_issues": [
+          "The column order is duplicated in PgCopyWriter and AccessionTable, with no comment linking the two",
+          "The `Function<List<Accession>, String>` with method references is slightly more indirect than two formats need",
+          "The report is somewhat long, with side notes such as PowerShell redirection"
+        ],
+        "b_issues": [
+          "The format is a plain string, checked in `format()` and compared again in a ternary, so a format added later could silently fall through to CSV",
+          "The test `csvIsTheDefaultFormat` actually passes `--format csv` explicitly, so its name is misleading",
+          "`exportsForPostgres` combines stdout, status filter and file output in one test and does not check the exit code",
+          "The report does not mention that duplicate accession codes would make the whole COPY fail on the primary key"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

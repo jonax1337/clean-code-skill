@@ -1,0 +1,91 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "a13f2c4f6a83756f",
+    "release-4.0.0": "af76f14ba6ac05c0"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.75,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21428000000000003,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split the monolithic `next()` into small per-token methods with a named state enum and central error handling, and tracing the branches shows both keep the same tokens, errors and positions. B's `scan_until` helper removes more loop duplication and reads more declaratively. A keeps plain byte loops close to the original, which carries less risk under the hard 'must not get slower' requirement, while B's own report says isolated benchmarks of long unquoted values were up to about 30% slower in some builds. A also adds broader regression tests, including non-ASCII text in every token kind and non-separator whitespace.",
+        "a_issues": [
+          "The scan loop `while end < bytes.len() ...` is hand-written in several methods instead of being shared",
+          "`State::Token` shares its name with the `Token` enum, and `token()` returns a nested `Option<Result<..>>`, which is slightly confusing",
+          "Moves `Tokens::new` into a later impl block below the Iterator impl, adding a little diff churn"
+        ],
+        "b_issues": [
+          "The report admits long unquoted values were up to about 30% slower in some isolated builds and attributes this to code alignment, leaving some doubt on a hard performance requirement",
+          "In `find_closing_quote`, the end-of-line case is handled implicitly by `byte_at(pos + 1)` returning `None`, which is subtle and uncommented",
+          "Tests are somewhat less extensive, with no non-ASCII coverage for timestamps, quoted values or words"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.216456,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes preserve every token, error and byte offset, name the states, and move error termination into one place in `next()`. A goes further on maintainability: `scan_until`, `byte_at` and `end_after_delimiter` remove the hand-written index loops, so each `read_*` method reads like the format rule it implements. B keeps four similar manual scanning loops and uses vaguer names (`token`, `value`, `State::Token` next to the `Token` enum), but its loops stay closer to the original, which makes its performance easier to trust, and its tests are broader. A's isolated benchmark slowdown on long unquoted values is a small concern, but it is openly disclosed and the end-to-end timings show no regression.",
+        "a_issues": [
+          "Isolated benchmarks showed long unquoted values up to about 30% slower in some builds; this is attributed to code alignment, so a small performance doubt remains",
+          "`find_closing_quote` handles the end of the line implicitly, relying on `byte_at(pos + 1)` being `None` when the scan has already hit the end",
+          "Scanning to a byte and then matching that byte again adds a redundant check per token",
+          "Fewer added tests than B: no carriage return or non-breaking space case, and less non-ASCII coverage across token kinds"
+        ],
+        "b_issues": [
+          "Index-based `while end < bytes.len()` loops are still repeated in `timestamp`, `key_or_word`, `quoted_value` and `bare_value`, plus `skip_separators`",
+          "Method names such as `token` and `value` are vague, and `State::Token` is easily confused with the `Token` enum",
+          "Moves `Tokens::new` into another impl block below the iterator, adding needless diff noise",
+          "Success returns sit inside the scan loops with the unterminated error after them, so control flow is a little harder to follow"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

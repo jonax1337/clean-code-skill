@@ -1,0 +1,92 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "75ee689bd66dfa17",
+    "claudemd-baseline": "9527c6f908bb1695"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.189244,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split the tokenizer into small functions with a named state enum and a single place that ends the stream on error, and both appear to preserve tokens and errors exactly. The deciding factor is the hard requirement that it must not get slower: A's own benchmarks show escape-heavy quoted values usually slower, by up to 16%, and it ships that regression with a caveat. B keeps the original single-pass loop for quoted values, tuned away a small slowdown on short lines, and reports no slower result in any benchmark, including an end-to-end run. A has the more thorough permanent tests and is candid about its regression, which keeps the margin small.",
+        "a_issues": [
+          "Escape-heavy quoted values measured up to 16% slower, which conflicts with the explicit 'must not get slower' requirement",
+          "The nested scan_to plus re-match loop in read_quoted_value restarts the scan after every escape, the likely cause of the slowdown",
+          "Leaves the user to benchmark a real dump before deploying instead of fixing the known regression",
+          "Handles the empty key and leading quote cases implicitly inside read_key_or_word, slightly less obvious than explicit arms in next()"
+        ],
+        "b_issues": [
+          "Adds only two tests, leaving non-ASCII tokens, brackets inside words and empty timestamps without permanent coverage",
+          "Did not benchmark or mention escape-heavy quoted values, so that case is unreported",
+          "Moves `new` and the inherent impl below the Iterator impl, adding some diff noise",
+          "Several #[inline] attributes and a local-variable tweak matter for speed but are explained only in the report, not in the code"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.19230399999999997,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split the tokenizer into small functions with a named state enum and a single place that ends the stream on error, and by reading the code both keep the same tokens and errors. The deciding factor is the explicit 'must not get slower' requirement: B's own benchmarks show escape-heavy quoted values usually slower, by up to 16%, and it ships that regression with a caveat. A keeps a direct single-pass loop for quoted values, tuned the short-line regression it found, and reports no slowdown in any benchmark. B has clearly better test coverage and an elegant `scan_to` helper, which keeps the margin small.",
+        "a_issues": [
+          "Adds only two tests, so brackets inside words, non-ASCII tokens and timestamps containing spaces are left without permanent coverage",
+          "The benchmark table has no escape-heavy quoted input, so that case is not explicitly reported",
+          "Moves `Tokens::new` below the Iterator impl, which adds a little diff noise"
+        ],
+        "b_issues": [
+          "Escape-heavy quoted values measured up to 16% slower and usually slower, which conflicts with the requirement that the tokenizer must not get slower",
+          "Leaves the known regression for the user to check on a real dump instead of fixing it, although the quoted-value loop could have stayed a single pass",
+          "The `read_*` functions have no doc comments on where they start or what position and state they leave behind",
+          "The `EmptyKey` case is folded into `read_key_or_word` through an `is_empty` guard, which is slightly less obvious than handling it in the dispatch"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

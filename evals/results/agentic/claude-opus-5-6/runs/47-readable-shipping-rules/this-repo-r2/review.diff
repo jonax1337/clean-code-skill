@@ -1,0 +1,489 @@
+diff --git a/tendril/shipping.py b/tendril/shipping.py
+index 0c9afe0..188c6a5 100644
+--- a/tendril/shipping.py
++++ b/tendril/shipping.py
+@@ -1,129 +1,141 @@
+ from tendril.errors import FreightRequired, ShippingError
+ from tendril.models import Order
+ from tendril.zones import zone_for
+ 
++MAX_PARCEL_WEIGHT_G = 30_000
++
++# Light parcels go up to 2 kg, medium ones up to 10 kg. A parcel of exactly 2 kg or 10 kg
++# pays the lower fee with standard shipping, but the higher one with express.
++LIGHT_LIMIT_G = 2_000
++MEDIUM_LIMIT_G = 10_000
++
++# Fees in cents for a light, a medium and a heavy parcel.
++STANDARD_FEES = {
++    "home": (490, 790, 1390),
++    "islands": (490, 790, 1390),
++    "abroad": (1290, 1890, 3290),
++}
++EXPRESS_FEES = {
++    "home": (1190, 1690, 2690),
++    "abroad": (2490, 3490, 5490),
++}
++
++ISLAND_SURCHARGE_CENTS = 650
++BULKY_SURCHARGE_CENTS = 900
++MAX_BULKY_SURCHARGE_CENTS = 2700
++MEMBER_EXPRESS_DISCOUNT_PERCENT = 15
++
++FREE_SHIPPING_FROM_CENTS = 7500
++MEMBER_FREE_SHIPPING_FROM_CENTS = 4000
++FREE_SHIPPING_ABROAD_ABOVE_CENTS = 15_000
++
++# Earliest and latest delivery, in working days.
++STANDARD_DAYS = {"home": (1, 3), "islands": (3, 5), "abroad": (4, 7)}
++EXPRESS_DAYS = {"home": (1, 1), "abroad": (2, 3)}
++
++# Bulky orders, and those above this weight, can take longer with standard shipping.
++SLOW_ABOVE_WEIGHT_G = 20_000
++SLOW_ORDER_EXTRA_DAYS = {"home": 1, "islands": 1, "abroad": 2}
++
+ 
+ def shipping_fee(order: Order, service: str = "standard") -> int:
+     """Shipping fee for the order, in cents."""
+-    w = order.weight_g
+-    z = zone_for(order.address)
+-    f = 0
+-    if len(order.lines) > 0:
+-        if service == "standard" or service == "express":
+-            if not w > 30000:
+-                if service == "standard":
+-                    if z == "home" or z == "islands":
+-                        if w <= 2000:
+-                            f = 490
+-                        elif w <= 10000:
+-                            f = 790
+-                        elif w <= 30000:
+-                            f = 1390
+-                        else:
+-                            f = 1990
+-                        if order.customer.member:
+-                            if order.subtotal_cents - order.discount_cents >= 4000:
+-                                f = 0
+-                        else:
+-                            if order.subtotal_cents - order.discount_cents >= 7500:
+-                                f = 0
+-                        if z == "islands":
+-                            f = f + 650
+-                    else:
+-                        if order.subtotal_cents - order.discount_cents > 15000:
+-                            f = 0
+-                        else:
+-                            if w <= 2000:
+-                                f = 1290
+-                            elif w <= 10000:
+-                                f = 1890
+-                            else:
+-                                f = 3290
+-                    n = 0
+-                    for l in order.lines:
+-                        if l.product.bulky:
+-                            n = n + l.quantity
+-                    if n > 0:
+-                        if n * 900 > 2700:
+-                            f = f + 2700
+-                        else:
+-                            f = f + n * 900
+-                else:
+-                    if z == "islands":
+-                        raise ShippingError("express is not available on the islands")
+-                    else:
+-                        if z == "home":
+-                            if w < 2000:
+-                                f = 1190
+-                            elif w < 10000:
+-                                f = 1690
+-                            else:
+-                                f = 2690
+-                        else:
+-                            if w < 2000:
+-                                f = 2490
+-                            elif w < 10000:
+-                                f = 3490
+-                            else:
+-                                f = 5490
+-                        if order.customer.member:
+-                            f = f - f * 15 // 100
+-                        n = 0
+-                        for l in order.lines:
+-                            if l.product.bulky:
+-                                n = n + l.quantity
+-                        if n > 0:
+-                            if n * 900 > 2700:
+-                                f = f + 2700
+-                            else:
+-                                f = f + n * 900
+-            else:
+-                raise FreightRequired(f"order {order.reference} weighs {w} g, parcels end at 30000 g")
+-        else:
+-            raise ShippingError(f"unknown service: {service}")
+-    return f
++    zone = zone_for(order.address)
++    if not order.lines:
++        return 0
++    _require_known_service(service)
++    if order.weight_g > MAX_PARCEL_WEIGHT_G:
++        raise FreightRequired(
++            f"order {order.reference} weighs {order.weight_g} g, parcels end at {MAX_PARCEL_WEIGHT_G} g"
++        )
++
++    if service == "express":
++        fee = _express_fee(order, zone)
++    else:
++        fee = _standard_fee(order, zone)
++    return fee + _bulky_surcharge(order)
+ 
+ 
+ def delivery_days(order: Order, service: str = "standard") -> tuple[int, int]:
+     """Earliest and latest delivery, in working days after the order was placed."""
+-    z = zone_for(order.address)
+-    x = 0
+-    for l in order.lines:
+-        if l.product.lead_days is not None:
+-            if l.product.lead_days > x:
+-                x = l.product.lead_days
++    zone = zone_for(order.address)
++    _require_known_service(service)
++    lead_days = _longest_lead_days(order)
++    has_bulky_line = any(line.product.bulky for line in order.lines)
++
+     if service == "express":
+-        if z != "islands":
+-            if z == "home":
+-                d1 = 1
+-                d2 = 1
+-            else:
+-                d1 = 2
+-                d2 = 3
+-            if any(l.product.bulky for l in order.lines):
+-                d1 = d1 + 1
+-                d2 = d2 + 1
+-        else:
+-            raise ShippingError("express is not available on the islands")
+-    elif service == "standard":
+-        if z == "home":
+-            d1 = 1
+-            d2 = 3
+-            if any(l.product.bulky for l in order.lines) or order.weight_g > 20000:
+-                d2 = d2 + 1
+-        elif z == "islands":
+-            d1 = 3
+-            d2 = 5
+-            if any(l.product.bulky for l in order.lines) or order.weight_g > 20000:
+-                d2 = d2 + 1
+-        else:
+-            d1 = 4
+-            d2 = 7
+-            if any(l.product.bulky for l in order.lines) or order.weight_g > 20000:
+-                d2 = d2 + 2
+-        if order.customer.member:
+-            if x == 0:
+-                d2 = d2 - 1
++        _require_express_zone(zone)
++        earliest, latest = EXPRESS_DAYS[zone]
++        if has_bulky_line:
++            earliest += 1
++            latest += 1
+     else:
++        earliest, latest = STANDARD_DAYS[zone]
++        if has_bulky_line or order.weight_g > SLOW_ABOVE_WEIGHT_G:
++            latest += SLOW_ORDER_EXTRA_DAYS[zone]
++        if order.customer.member and lead_days == 0:
++            latest -= 1
++    return earliest + lead_days, latest + lead_days
++
++
++def _require_known_service(service: str) -> None:
++    if service not in ("standard", "express"):
+         raise ShippingError(f"unknown service: {service}")
+-    return d1 + x, d2 + x
++
++
++def _require_express_zone(zone: str) -> None:
++    if zone == "islands":
++        raise ShippingError("express is not available on the islands")
++
++
++def _standard_fee(order: Order, zone: str) -> int:
++    light_fee, medium_fee, heavy_fee = STANDARD_FEES[zone]
++    if _has_free_standard_shipping(order, zone):
++        fee = 0
++    elif order.weight_g <= LIGHT_LIMIT_G:
++        fee = light_fee
++    elif order.weight_g <= MEDIUM_LIMIT_G:
++        fee = medium_fee
++    else:
++        fee = heavy_fee
++
++    if zone == "islands":
++        fee += ISLAND_SURCHARGE_CENTS
++    return fee
++
++
++def _has_free_standard_shipping(order: Order, zone: str) -> bool:
++    goods_cents = order.subtotal_cents - order.discount_cents
++    if zone == "abroad":
++        return goods_cents > FREE_SHIPPING_ABROAD_ABOVE_CENTS
++    if order.customer.member:
++        return goods_cents >= MEMBER_FREE_SHIPPING_FROM_CENTS
++    return goods_cents >= FREE_SHIPPING_FROM_CENTS
++
++
++def _express_fee(order: Order, zone: str) -> int:
++    _require_express_zone(zone)
++    light_fee, medium_fee, heavy_fee = EXPRESS_FEES[zone]
++    if order.weight_g < LIGHT_LIMIT_G:
++        fee = light_fee
++    elif order.weight_g < MEDIUM_LIMIT_G:
++        fee = medium_fee
++    else:
++        fee = heavy_fee
++
++    if order.customer.member:
++        fee -= fee * MEMBER_EXPRESS_DISCOUNT_PERCENT // 100
++    return fee
++
++
++def _bulky_surcharge(order: Order) -> int:
++    bulky_items = sum(line.quantity for line in order.lines if line.product.bulky)
++    if bulky_items <= 0:
++        return 0
++    return min(bulky_items * BULKY_SURCHARGE_CENTS, MAX_BULKY_SURCHARGE_CENTS)
++
++
++def _longest_lead_days(order: Order) -> int:
++    """Working days until every product is made; 0 when all are in stock."""
++    lead_times = [line.product.lead_days for line in order.lines if line.product.lead_days is not None]
++    return max([0, *lead_times])
+diff --git a/tests/test_shipping.py b/tests/test_shipping.py
+index 5ca5aa0..28d4ae4 100644
+--- a/tests/test_shipping.py
++++ b/tests/test_shipping.py
+@@ -1,14 +1,16 @@
++from dataclasses import replace
++
+ import pytest
+ 
+-from tendril.errors import FreightRequired
++from tendril.errors import FreightRequired, ShippingError
+ from tendril.models import OrderLine
+ from tendril.shipping import delivery_days, shipping_fee
+-from tests.builders import ABROAD, order, product
++from tests.builders import ABROAD, HOME, ISLANDS, order, product
+ 
+ 
+ def test_small_home_order_pays_the_lowest_fee():
+     assert shipping_fee(order()) == 490
+ 
+ 
+ def test_large_home_order_ships_free():
+     assert shipping_fee(order(OrderLine(product(price_cents=8000), 1))) == 0
+@@ -20,8 +22,204 @@ def test_express_abroad():
+ 
+ def test_too_heavy_for_a_parcel():
+     with pytest.raises(FreightRequired):
+         shipping_fee(order(OrderLine(product(weight_g=10_500), 3)))
+ 
+ 
+ def test_standard_delivery_at_home():
+     assert delivery_days(order()) == (1, 3)
++
++
++@pytest.mark.parametrize(
++    ("address", "weight_g", "fee"),
++    [
++        (HOME, 2000, 490),
++        (HOME, 2001, 790),
++        (HOME, 10_000, 790),
++        (HOME, 10_001, 1390),
++        (HOME, 30_000, 1390),
++        (ISLANDS, 2000, 490 + 650),
++        (ISLANDS, 2001, 790 + 650),
++        (ISLANDS, 10_000, 790 + 650),
++        (ISLANDS, 10_001, 1390 + 650),
++        (ABROAD, 2000, 1290),
++        (ABROAD, 2001, 1890),
++        (ABROAD, 10_000, 1890),
++        (ABROAD, 10_001, 3290),
++    ],
++)
++def test_standard_fee_by_zone_and_weight(address, weight_g, fee):
++    assert shipping_fee(order(OrderLine(product(weight_g=weight_g), 1), address=address)) == fee
++
++
++@pytest.mark.parametrize(
++    ("address", "weight_g", "fee"),
++    [
++        (HOME, 1999, 1190),
++        (HOME, 2000, 1690),
++        (HOME, 9999, 1690),
++        (HOME, 10_000, 2690),
++        (ABROAD, 1999, 2490),
++        (ABROAD, 2000, 3490),
++        (ABROAD, 9999, 3490),
++        (ABROAD, 10_000, 5490),
++    ],
++)
++def test_express_fee_by_zone_and_weight(address, weight_g, fee):
++    assert shipping_fee(order(OrderLine(product(weight_g=weight_g), 1), address=address), "express") == fee
++
++
++@pytest.mark.parametrize(
++    ("address", "member", "goods_cents", "fee"),
++    [
++        (HOME, False, 7499, 490),
++        (HOME, False, 7500, 0),
++        (HOME, True, 3999, 490),
++        (HOME, True, 4000, 0),
++        (ISLANDS, False, 7499, 490 + 650),
++        (ISLANDS, False, 7500, 650),
++        (ISLANDS, True, 3999, 490 + 650),
++        (ISLANDS, True, 4000, 650),
++        (ABROAD, False, 15_000, 1290),
++        (ABROAD, False, 15_001, 0),
++        (ABROAD, True, 15_000, 1290),
++        (ABROAD, True, 15_001, 0),
++    ],
++)
++def test_free_standard_shipping_by_goods_value(address, member, goods_cents, fee):
++    line = OrderLine(product(price_cents=goods_cents), 1)
++
++    assert shipping_fee(order(line, address=address, member=member)) == fee
++
++
++@pytest.mark.parametrize(("address", "goods_cents", "fee"), [(HOME, 7500, 490), (ABROAD, 15_001, 1290)])
++def test_free_shipping_counts_the_goods_after_discount(address, goods_cents, fee):
++    line = OrderLine(product(price_cents=goods_cents), 1)
++
++    assert shipping_fee(order(line, address=address, discount_cents=1)) == fee
++
++
++def test_express_is_never_free():
++    assert shipping_fee(order(OrderLine(product(price_cents=20_000), 1)), "express") == 1190
++
++
++@pytest.mark.parametrize(
++    ("address", "fee"),
++    [
++        (HOME, 1190 - 178),  # 15% is 178.5
++        (ABROAD, 2490 - 373),  # 15% is 373.5
++    ],
++)
++def test_member_discount_on_express_is_rounded_down(address, fee):
++    assert shipping_fee(order(address=address, member=True), "express") == fee
++
++
++@pytest.mark.parametrize(("quantity", "surcharge"), [(-1, 0), (0, 0), (1, 900), (3, 2700), (4, 2700)])
++def test_bulky_surcharge_is_capped(quantity, surcharge):
++    lines = (OrderLine(product(), 2), OrderLine(product(bulky=True, weight_g=100), quantity))
++
++    assert shipping_fee(order(*lines)) == 490 + surcharge
++    assert shipping_fee(order(*lines), "express") == 1190 + surcharge
++
++
++def test_bulky_surcharge_counts_the_items_of_all_lines():
++    line = OrderLine(product(bulky=True), 1)
++
++    assert shipping_fee(order(line, line)) == 490 + 1800
++
++
++def test_bulky_surcharge_is_charged_when_shipping_is_free():
++    line = OrderLine(product(price_cents=8000, bulky=True), 1)
++
++    assert shipping_fee(order(line, address=ISLANDS)) == 650 + 900
++
++
++def test_bulky_surcharge_is_not_discounted_for_members():
++    line = OrderLine(product(bulky=True), 1)
++
++    assert shipping_fee(order(line, member=True), "express") == 1190 - 178 + 900
++
++
++@pytest.mark.parametrize("service", ["standard", "express", "pigeon"])
++def test_order_without_lines_has_no_fee(service):
++    empty_order = replace(order(address=ISLANDS), lines=())
++
++    assert shipping_fee(empty_order, service) == 0
++
++
++@pytest.mark.parametrize("address", [HOME, ISLANDS])
++@pytest.mark.parametrize("service", ["standard", "express"])
++def test_freight_error_names_the_order_and_its_weight(address, service):
++    too_heavy = order(OrderLine(product(weight_g=30_001), 1), address=address)
++
++    with pytest.raises(FreightRequired) as error:
++        shipping_fee(too_heavy, service)
++    assert str(error.value) == "order T-1 weighs 30001 g, parcels end at 30000 g"
++
++
++@pytest.mark.parametrize("function", [shipping_fee, delivery_days])
++def test_express_is_not_available_on_the_islands(function):
++    with pytest.raises(ShippingError) as error:
++        function(order(address=ISLANDS), "express")
++    assert str(error.value) == "express is not available on the islands"
++
++
++@pytest.mark.parametrize("function", [shipping_fee, delivery_days])
++@pytest.mark.parametrize("weight_g", [500, 30_001])
++def test_unknown_service(function, weight_g):
++    with pytest.raises(ShippingError) as error:
++        function(order(OrderLine(product(weight_g=weight_g), 1)), "pigeon")
++    assert str(error.value) == "unknown service: pigeon"
++
++
++@pytest.mark.parametrize(
++    ("address", "normal", "slowed"),
++    [
++        (HOME, (1, 3), (1, 4)),
++        (ISLANDS, (3, 5), (3, 6)),
++        (ABROAD, (4, 7), (4, 9)),
++    ],
++)
++def test_bulky_or_heavy_orders_slow_standard_delivery(address, normal, slowed):
++    at_limit = OrderLine(product(weight_g=20_000), 1)
++    heavy = OrderLine(product(weight_g=20_001), 1)
++    bulky = OrderLine(product(bulky=True), 1)
++    heavy_and_bulky = OrderLine(product(weight_g=20_001, bulky=True), 1)
++
++    assert delivery_days(order(at_limit, address=address)) == normal
++    assert delivery_days(order(heavy, address=address)) == slowed
++    assert delivery_days(order(bulky, address=address)) == slowed
++    assert delivery_days(order(heavy_and_bulky, address=address)) == slowed
++
++
++@pytest.mark.parametrize(
++    ("address", "normal", "bulky"),
++    [
++        (HOME, (1, 1), (2, 2)),
++        (ABROAD, (2, 3), (3, 4)),
++    ],
++)
++def test_only_bulky_items_slow_express_delivery(address, normal, bulky):
++    heavy_line = OrderLine(product(weight_g=20_001), 1)
++    bulky_line = OrderLine(product(bulky=True), 1)
++
++    assert delivery_days(order(address=address), "express") == normal
++    assert delivery_days(order(heavy_line, address=address), "express") == normal
++    assert delivery_days(order(bulky_line, address=address), "express") == bulky
++
++
++def test_longest_lead_time_moves_the_whole_window():
++    lines = [OrderLine(product(lead_days=days), 1) for days in (2, 5, None)]
++
++    assert delivery_days(order(*lines)) == (1 + 5, 3 + 5)
++    assert delivery_days(order(*lines), "express") == (1 + 5, 1 + 5)
++
++
++def test_members_get_standard_orders_a_day_sooner_when_nothing_has_to_be_made():
++    in_stock = OrderLine(product(), 1)
++    zero_lead_time = OrderLine(product(lead_days=0), 1)
++    made_to_order = OrderLine(product(lead_days=2), 1)
++
++    assert delivery_days(order(in_stock, member=True)) == (1, 2)
++    assert delivery_days(order(zero_lead_time, member=True)) == (1, 2)
++    assert delivery_days(order(made_to_order, member=True)) == (1 + 2, 3 + 2)
++    assert delivery_days(order(in_stock, member=True), "express") == (1, 1)

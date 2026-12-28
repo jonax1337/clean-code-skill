@@ -1,0 +1,274 @@
+diff --git a/README.md b/README.md
+index 7377b35..112d531 100644
+--- a/README.md
++++ b/README.md
+@@ -3,23 +3,23 @@
+ Command line tool for the catalogue of a regional seed bank. Every batch of seeds that comes in is an *accession*
+ with its own code. The curators edit the catalogue file by hand; this tool lists it, prints packet labels and exports
+ it.
+ 
+ ## Commands
+ 
+     java -cp build/classes seedbank.Main <command>
+ 
+-| Command                                  | What it does                                                  |
+-|------------------------------------------|---------------------------------------------------------------|
+-| `list`                                   | One line per accession: code, species, number of seeds        |
+-| `label CODE`                             | The label for the packet of one accession                     |
+-| `export [--status STATUS] [--out FILE]`  | The accessions as CSV, on standard output or into `FILE`      |
++| Command                                                    | What it does                                             |
++|------------------------------------------------------------|----------------------------------------------------------|
++| `list`                                                     | One line per accession: code, species, number of seeds   |
++| `label CODE`                                               | The label for the packet of one accession                |
++| `export [--status STATUS] [--format FORMAT] [--out FILE]`  | The accessions, on standard output or into `FILE`        |
+ 
+-`STATUS` is `available` or `exhausted`; without it both are exported. Withdrawn accessions are kept in the catalogue
++`FORMAT` is `csv` (the default) or `pgcopy`. `STATUS` is `available` or `exhausted`; without it both are exported. Withdrawn accessions are kept in the catalogue
+ file for the record but never leave it: no command shows them.
+ 
+ A wrong command, option or option value ends with exit code 2, a message and the usage text on standard error, and
+ nothing on standard output. This table and the usage text in `App` list every option.
+ 
+ ## The catalogue file
+ 
+ `data/catalogue.txt`, or the file named by the environment variable `SEEDBANK_CATALOGUE`. One block per accession:
+@@ -43,16 +43,23 @@ with nothing after the `=` has been looked at and is blank on purpose. In text,
+ 
+ The curators open the CSV in their spreadsheet, so it is made for reading there: semicolons, decimal commas, dates as
+ `14.07.2023`, a byte order mark, and notes on a single line. A cell that the spreadsheet would run as a formula gets
+ a leading apostrophe.
+ 
+ ## The warehouse
+ 
+ The reporting database has a table for the accessions, see [docs/warehouse.md](docs/warehouse.md).
++`export --format pgcopy` writes its rows in the text format of PostgreSQL's `COPY`: UTF-8, no header, tabs between
++the columns, dates as `2023-07-14`, decimal points, and notes with their line breaks. A field that has not been
++recorded is `\N` (`NULL`); a text field left blank on purpose is an empty string. Load it with
++`COPY accessions FROM STDIN` and the client encoding set to `UTF8`, for example:
++
++    java -cp build/classes seedbank.Main export --format pgcopy --out accessions.pgcopy
++    PGCLIENTENCODING=UTF8 psql -c "COPY accessions FROM STDIN" DATABASE < accessions.pgcopy
+ 
+ ## Running the tests
+ 
+ The project has no build tool. Put the JUnit 5 console launcher at `lib/junit-platform-console-standalone.jar`,
+ then run
+ 
+     java tools/RunTests.java
+ 
+diff --git a/src/main/java/seedbank/App.java b/src/main/java/seedbank/App.java
+index bb43292..7387829 100644
+--- a/src/main/java/seedbank/App.java
++++ b/src/main/java/seedbank/App.java
+@@ -7,21 +7,23 @@ import java.util.List;
+ public class App {
+     static final int OK = 0;
+     static final int USAGE_ERROR = 2;
+ 
+     private static final String USAGE =
+             """
+             Usage: seedbank <command>
+ 
+-              list                                    one line per accession
+-              label CODE                              the packet label of one accession
+-              export [--status STATUS] [--out FILE]   the accessions as CSV
++              list          one line per accession
++              label CODE    the packet label of one accession
++              export [--status STATUS] [--format FORMAT] [--out FILE]
++                            the accessions as CSV or for Postgres
+ 
+             STATUS is available or exhausted.
++            FORMAT is csv (the default) or pgcopy.
+             """;
+ 
+     private final Catalogue catalogue;
+ 
+     public App(Catalogue catalogue) {
+         this.catalogue = catalogue;
+     }
+ 
+diff --git a/src/main/java/seedbank/ExportCommand.java b/src/main/java/seedbank/ExportCommand.java
+index ebb6f6c..528cd12 100644
+--- a/src/main/java/seedbank/ExportCommand.java
++++ b/src/main/java/seedbank/ExportCommand.java
+@@ -14,27 +14,33 @@ class ExportCommand {
+ 
+     ExportCommand(Catalogue catalogue) {
+         this.catalogue = catalogue;
+     }
+ 
+     void run(List<String> options, PrintStream out) {
+         List<Accession> accessions = catalogue.all();
+         Path file = null;
++        String format = "csv";
+         Iterator<String> remaining = options.iterator();
+         while (remaining.hasNext()) {
+             String option = remaining.next();
+             switch (option) {
+                 case "--status" -> accessions = catalogue.withStatus(status(valueOf(option, remaining)));
++                case "--format" -> format = valueOf(option, remaining);
+                 case "--out" -> file = Path.of(valueOf(option, remaining));
+                 default -> throw new UsageException("Unknown option: " + option);
+             }
+         }
+ 
+-        String export = new CsvWriter().write(new AccessionTable(accessions));
++        String export = switch (format) {
++            case "csv" -> new CsvWriter().write(new AccessionTable(accessions));
++            case "pgcopy" -> new PgCopyWriter().write(accessions);
++            default -> throw new UsageException("Unknown format: " + format);
++        };
+         if (file == null) {
+             out.print(export);
+         } else {
+             save(export, file);
+         }
+     }
+ 
+     private static String valueOf(String option, Iterator<String> remaining) {
+diff --git a/src/main/java/seedbank/PgCopyWriter.java b/src/main/java/seedbank/PgCopyWriter.java
+new file mode 100644
+index 0000000..cd4d192
+--- /dev/null
++++ b/src/main/java/seedbank/PgCopyWriter.java
+@@ -0,0 +1,48 @@
++package seedbank;
++
++import java.util.List;
++import java.util.stream.Collectors;
++import java.util.stream.Stream;
++
++/**
++ * Writes accessions in the text format of PostgreSQL's {@code COPY}, for the warehouse: one line per accession, no
++ * header, tabs between the columns of {@link AccessionTable}. A value that has not been recorded is {@code \N}, a
++ * text that was left blank on purpose is empty.
++ */
++public class PgCopyWriter {
++    private static final String NULL = "\\N";
++    private static final String SEPARATOR = "\t";
++    private static final String LINE_END = "\n";
++
++    public String write(List<Accession> accessions) {
++        return accessions.stream().map(PgCopyWriter::line).collect(Collectors.joining());
++    }
++
++    private static String line(Accession accession) {
++        return Stream.of(
++                        accession.code(),
++                        accession.species(),
++                        accession.commonName(),
++                        accession.collectedOn(),
++                        accession.locality(),
++                        accession.altitude(),
++                        accession.germination(),
++                        accession.seeds(),
++                        accession.status().label(),
++                        accession.notes())
++                .map(PgCopyWriter::cell)
++                .collect(Collectors.joining(SEPARATOR, "", LINE_END));
++    }
++
++    private static String cell(Object value) {
++        if (value == null) {
++            return NULL;
++        }
++        // The backslash goes first, so that the ones added for the other characters stay single.
++        return value.toString()
++                .replace("\\", "\\\\")
++                .replace("\t", "\\t")
++                .replace("\n", "\\n")
++                .replace("\r", "\\r");
++    }
++}
+diff --git a/src/test/java/seedbank/ExportCommandTest.java b/src/test/java/seedbank/ExportCommandTest.java
+index 9f69321..a02e475 100644
+--- a/src/test/java/seedbank/ExportCommandTest.java
++++ b/src/test/java/seedbank/ExportCommandTest.java
+@@ -52,31 +52,48 @@ class ExportCommandTest {
+     }
+ 
+     @Test
+     void exportsOneStatus() {
+         assertEquals(HEADER + POPPY, CommandLine.run(CATALOGUE, "export", "--status", "available").out());
+         assertEquals(HEADER + CORNCOCKLE, CommandLine.run(CATALOGUE, "export", "--status", "exhausted").out());
+     }
+ 
++    @Test
++    void exportsForPostgres() {
++        String poppy = "SB-0102\tPapaver rhoeas\tCorn poppy\t2023-07-14\tField margin\t212\t87.5\t1400\tavailable\t"
++                + "Two packets.\\nSecond one is damp.\n";
++        String corncockle = "SB-0097\tAgrostemma githago\t\\N\t\\N\t\\N\t\\N\t\\N\t0\texhausted\t\\N\n";
++
++        assertEquals(corncockle + poppy, CommandLine.run(CATALOGUE, "export", "--format", "pgcopy").out());
++        assertEquals(poppy, CommandLine.run(CATALOGUE, "export", "--status", "available", "--format", "pgcopy").out());
++    }
++
++    @Test
++    void csvIsTheDefaultFormat() {
++        assertEquals(HEADER + CORNCOCKLE + POPPY, CommandLine.run(CATALOGUE, "export", "--format", "csv").out());
++    }
++
+     @Test
+     void writesIntoFile() throws IOException {
+         Path file = directory.resolve("accessions.csv");
+ 
+         CommandLine result = CommandLine.run(CATALOGUE, "export", "--out", file.toString());
+ 
+         assertEquals("", result.out());
+         assertEquals(HEADER + CORNCOCKLE + POPPY, Files.readString(file));
+     }
+ 
+     @Test
+     void rejectsWrongOptions() {
+         assertUsageError("Unknown option: --colour", "export", "--colour");
+         assertUsageError("--status needs a value", "export", "--status");
+         assertUsageError("Unknown status: withdrawn", "export", "--status", "withdrawn");
++        assertUsageError("--format needs a value", "export", "--format");
++        assertUsageError("Unknown format: xml", "export", "--format", "xml");
+     }
+ 
+     private static void assertUsageError(String message, String... arguments) {
+         CommandLine result = CommandLine.run(CATALOGUE, arguments);
+ 
+         assertEquals(App.USAGE_ERROR, result.exitCode());
+         assertEquals("", result.out());
+         assertTrue(result.err().startsWith(message), result.err());
+diff --git a/src/test/java/seedbank/PgCopyWriterTest.java b/src/test/java/seedbank/PgCopyWriterTest.java
+new file mode 100644
+index 0000000..fedf401
+--- /dev/null
++++ b/src/test/java/seedbank/PgCopyWriterTest.java
+@@ -0,0 +1,33 @@
++package seedbank;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++import java.util.List;
++import org.junit.jupiter.api.Test;
++
++class PgCopyWriterTest {
++    @Test
++    void escapesWhatCopyWouldReadAsStructure() {
++        assertEquals("a\\tb\\nc\\rd", localityCell("a\tb\nc\rd"));
++        assertEquals("C:\\\\new", localityCell("C:\\new"));
++        assertEquals("\\\\N", localityCell("\\N"));
++        assertEquals("\\\\.", localityCell("\\."));
++    }
++
++    @Test
++    void keepsTextAsTheCuratorWroteIt() {
++        assertEquals("=A1; \"wet\"  meadow, Äcker", localityCell("=A1; \"wet\"  meadow, Äcker"));
++    }
++
++    @Test
++    void tellsBlankTextFromTextThatWasNotRecorded() {
++        assertEquals("", localityCell(""));
++        assertEquals("\\N", localityCell(null));
++    }
++
++    private static String localityCell(String locality) {
++        Accession accession = new Accession(
++                "SB-0001", "Briza media", null, null, locality, null, null, 12, Status.AVAILABLE, null);
++        return new PgCopyWriter().write(List.of(accession)).split("\t", -1)[4];
++    }
++}

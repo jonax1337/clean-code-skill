@@ -1,0 +1,99 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "dfb5256baafc7047",
+    "claudemd-baseline": "6189fb817111c5bc"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.0,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.255012,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the outage the same way: they collect every problem, reject unknown keys, print to stderr and exit 1, with a real-process test for it. A is slightly more complete. It keeps files with a byte order mark working, gives a clear message for non-UTF-8 files, derives unknown keys from what was read instead of a second key list, and asserts exact messages. Its report also flags the `retry.max-attempts` overflow that silently drops messages. B is a little tighter in scope and more careful not to echo a URL that may contain credentials, so the gap is small.",
+        "a_issues": [
+          "Prints the full invalid `upstream.url` value, which could put embedded credentials into deploy logs",
+          "Byte order mark handling goes slightly beyond the request and replaces the simple reader with readString plus a regex",
+          "The loader becomes a stateful object that consumes its Properties, so unknown-key detection depends on every key being taken first",
+          "The unknown-key message does not list the valid keys",
+          "MainTest hardcodes the relative `build/classes` path"
+        ],
+        "b_issues": [
+          "KNOWN_KEYS repeats every key name already used in load(), so the two lists can drift apart",
+          "The problems list is threaded as a parameter through every helper, giving long signatures",
+          "A file starting with a byte order mark before a comment used to load and is now rejected with a confusing unknown key containing an invisible character",
+          "Accepts `retry.max-attempts=2147483647`, which overflows in Relay.deliver and drops messages, and the report does not mention it",
+          "Many test assertions only check that the key name appears in the message"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.25434,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes close the silent-fallback gap: they reject bad values, unknown keys and missing or unreadable files, list every problem at once, and exit with status 1 without a stack trace. A is a smaller edit to the existing loader, avoids printing a malformed upstream URL that may contain credentials, and lists the valid keys when one is misspelled. B has a neater way of detecting unknown keys, stricter message tests and a more candid report. However, it echoes the full upstream URL into deploy logs, adds byte-order-mark handling nobody asked for, and restructures the loader more than needed.",
+        "a_issues": [
+          "KNOWN_KEYS repeats the key names already used in load(), so a new setting must be added in two places",
+          "The problems list is passed through every helper, which lengthens the signatures",
+          "The http/https restriction on upstream.url is not documented in the README table",
+          "A file with a byte order mark before a leading comment used to load and is now rejected with a confusing unknown-key message",
+          "A non-UTF-8 file is reported with a raw MalformedInputException string",
+          "Does not mention that retry.max-attempts=2147483647 is accepted but overflows in Relay.deliver"
+        ],
+        "b_issues": [
+          "An invalid upstream.url is printed in full, so credentials embedded in the URL can end up in deploy logs, and the report does not mention this",
+          "Adds byte-order-mark stripping and switches file reading to readString plus StringReader, which goes beyond the request",
+          "Turns the static loader into a stateful instance that removes entries from the Properties as it reads, a larger rewrite than needed",
+          "MainTest hard-codes the relative path build/classes, so it depends on the working directory and build layout",
+          "The unknown-key message does not say which keys are valid",
+          "Finds the retry.max-attempts overflow but leaves it accepted, though it is disclosed in the report"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

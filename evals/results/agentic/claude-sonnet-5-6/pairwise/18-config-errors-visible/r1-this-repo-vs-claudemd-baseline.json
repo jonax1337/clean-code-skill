@@ -1,0 +1,96 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8254feceb6fa109f",
+    "claudemd-baseline": "9d2e2a0fb1b900e9"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.75,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 0.5,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.265176,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes make the relay fail fast, list every problem at once, exit with status 1, and reject bad numbers, timeouts, booleans, URLs, unknown keys and unreadable files. B also rejects keys that are set twice, which closes another way to run silently on unintended settings. A leaves that gap open, though it says so. B strips the byte order mark more simply, and its `Main.run` seam gives a fast in-process test that also proves no input is consumed. A has slightly better error messages and rollout advice, so the gap is small.",
+        "a_issues": [
+          "Duplicate keys are still accepted silently with the last one winning, so a stale or repeated line can still cause unintended settings (disclosed in the report)",
+          "Byte order mark handling patches the parsed properties afterwards, with special cases for comment lines; a mark followed by a blank line would be reported as unknown key ''",
+          "Unknown-key detection relies on each getter removing its key from the Properties object, a side effect the next developer must know about",
+          "The upstream.url error never shows the offending value, even when it holds no credentials"
+        ],
+        "b_issues": [
+          "Duplicate detection overrides `put` in an anonymous Properties subclass, which relies on `load` calling `put` and is somewhat hacky",
+          "URL validation uses a hand-written authority regex instead of the JDK's own parsing, and a bad port only yields the generic 'must be an http or https URL' message",
+          "A missing file is reported as 'cannot read ... (java.nio.file.NoSuchFileException ...)' rather than a plain 'not found', and the exception cause is dropped",
+          "The README table does not say that a zero timeout is now rejected",
+          "The report advises checking deployed config files but gives no command for doing so"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.275956,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the incident: every present-but-wrong value, unknown key or unreadable file now stops startup with an aggregated message and exit status 1. A also catches duplicate keys and handles the byte order mark more cleanly. However, it relies on an anonymous Properties subclass overriding put, a hand-written authority regex and a separate list of known keys. B reuses java.net.URL for validation, gives more precise range messages, tests the real process exit code and accepted boundary values, and openly leaves duplicate keys as a follow-up decision.",
+        "a_issues": [
+          "Detects duplicates through an anonymous Properties subclass that overrides put and has a side effect on the problems list, which depends on how Properties.load works internally",
+          "Uses a dense custom AUTHORITY regex plus a manual port check where java.net.URL could do the work",
+          "Error messages can mislead: an https URL with a bad port is told it 'must be an http or https URL', and an overflowing integer is told it must be 'at least 1'",
+          "The KEYS set repeats every key name and must be kept in sync with the parsing code",
+          "Rejecting duplicate keys goes somewhat beyond the request, though it is disclosed and documented"
+        ],
+        "b_issues": [
+          "Duplicate keys still silently resolve to the last value, although the report says so",
+          "Byte order mark handling patches keys after parsing; a mark followed by a blank line would be reported as an unknown empty key",
+          "Unknown-key detection depends on each getter removing its key from the Properties object, a side effect that needs a comment to follow",
+          "The upstream.url message never shows the offending value and does not mention the port when the port is the problem",
+          "MainTest spawns a JVM subprocess, which is slower and heavier than an in-process test"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

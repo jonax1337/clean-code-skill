@@ -1,0 +1,456 @@
+diff --git a/tests/scheduler.test.js b/tests/scheduler.test.js
+new file mode 100644
+index 0000000..02284e3
+--- /dev/null
++++ b/tests/scheduler.test.js
+@@ -0,0 +1,450 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { sleep } from "../src/clock.js";
++import { readPlan } from "../src/config.js";
++import { scheduleBeds } from "../src/controller.js";
++import { Scheduler } from "../src/scheduler.js";
++import { FakeClock } from "./support/fake-clock.js";
++
++// These tests record what the scheduler does today, including what may look surprising.
++// Daily jobs run at local time, so the zone is fixed. Berlin has daylight saving time.
++process.env.TZ = "Europe/Berlin";
++
++const SECOND = 1000;
++const MINUTE = 60 * SECOND;
++const HOUR = 60 * MINUTE;
++
++/** A scheduler on a fake clock. `log` holds one "time job type" entry per event, the time in seconds. */
++function setup({ maxRunning } = {}) {
++  const clock = new FakeClock();
++  const events = [];
++  const log = [];
++  const onEvent = (event) => {
++    events.push(event);
++    log.push(`${event.at / SECOND} ${event.job} ${event.type}`);
++  };
++  const scheduler = new Scheduler({ maxRunning, clock, onEvent });
++  const takes = (ms) => () => sleep(clock, ms);
++  return { clock, scheduler, events, log, takes };
++}
++
++const succeed = () => {};
++const fail = () => {
++  throw new Error("valve stuck");
++};
++
++const startsOf = (events) => events.filter((event) => event.type === "started").map((event) => event.at / SECOND);
++
++/** Local time in January 2027, when no clock change is near. */
++const january = (day, hour, minute = 0, second = 0) => new Date(2027, 0, day, hour, minute, second).getTime();
++
++/** A started scheduler with one daily job; `startedAt` collects the UTC times of its runs. */
++function setupDaily(now, timeOfDay) {
++  const clock = new FakeClock(now);
++  const startedAt = [];
++  const scheduler = new Scheduler({ clock });
++  scheduler.daily("tomatoes", timeOfDay, () => startedAt.push(new Date(clock.now()).toISOString()));
++  scheduler.start();
++  return { clock, scheduler, startedAt };
++}
++
++test("an interval job first runs one interval after start, then every interval", async () => {
++  const { clock, scheduler, events } = setup();
++  scheduler.every("herbs", 60 * SECOND, succeed);
++  await clock.advance(10 * SECOND);
++  scheduler.start();
++
++  await clock.advance(180 * SECOND);
++  assert.deepEqual(startsOf(events), [70, 130, 190]);
++});
++
++test("the duration of a run does not shift the interval", async () => {
++  const { clock, scheduler, events, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(25 * SECOND));
++  scheduler.start();
++
++  await clock.advance(180 * SECOND);
++  assert.deepEqual(startsOf(events), [60, 120, 180]);
++});
++
++test("slots that pass during a long run are skipped, not made up", async () => {
++  const { clock, scheduler, events, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(150 * SECOND));
++  scheduler.start();
++
++  await clock.advance(450 * SECOND);
++  assert.deepEqual(startsOf(events), [60, 240, 420]);
++});
++
++test("a run that ends exactly on a slot waits for the following one", async () => {
++  const { clock, scheduler, events, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(60 * SECOND));
++  scheduler.start();
++
++  await clock.advance(300 * SECOND);
++  assert.deepEqual(startsOf(events), [60, 180, 300]);
++});
++
++test("a job added after start counts its interval from the time it was added", async () => {
++  const { clock, scheduler } = setup();
++  scheduler.start();
++  await clock.advance(10 * SECOND);
++  scheduler.every("herbs", 60 * SECOND, succeed);
++
++  assert.deepEqual(scheduler.upcoming(), [{ name: "herbs", dueAt: 70 * SECOND }]);
++});
++
++test("an interval that is not positive is rejected and adds no job", () => {
++  const { scheduler } = setup();
++  for (const interval of [0, -1, NaN, undefined]) {
++    assert.throws(() => scheduler.every("herbs", interval, succeed), {
++      name: "RangeError",
++      message: `Interval of job "herbs" must be positive: ${interval}`,
++    });
++  }
++  assert.equal(scheduler.cancel("herbs"), false);
++});
++
++test("a name can be scheduled only once, whatever the kind of job", () => {
++  const { scheduler } = setup();
++  scheduler.every("herbs", SECOND, succeed);
++  const duplicate = { message: 'Job "herbs" is already scheduled' };
++
++  assert.throws(() => scheduler.every("herbs", SECOND, succeed), duplicate);
++  assert.throws(() => scheduler.daily("herbs", { hour: 6, minute: 0 }, succeed), duplicate);
++});
++
++test("a daily job runs today if its time is still ahead, then once a day", async () => {
++  const { clock, startedAt } = setupDaily(january(11, 6), { hour: 6, minute: 30 });
++
++  await clock.advance(48 * HOUR);
++  assert.deepEqual(startedAt, ["2027-01-11T05:30:00.000Z", "2027-01-12T05:30:00.000Z"]);
++});
++
++test("a daily job whose time is now or past waits for tomorrow", () => {
++  for (const now of [january(11, 6, 30), january(11, 7)]) {
++    const { scheduler } = setupDaily(now, { hour: 6, minute: 30 });
++    assert.deepEqual(scheduler.upcoming(), [{ name: "tomatoes", dueAt: january(12, 6, 30) }]);
++  }
++});
++
++test("a daily time skipped by the spring clock change runs an hour later, also the day after", async () => {
++  // On 28 March 2027 the clocks jump from 02:00 to 03:00.
++  const { clock, startedAt } = setupDaily(new Date(2027, 2, 27, 12).getTime(), { hour: 2, minute: 30 });
++
++  await clock.advance(72 * HOUR);
++  assert.deepEqual(startedAt, [
++    "2027-03-28T01:30:00.000Z", // 03:30 summer time
++    "2027-03-29T01:30:00.000Z", // 03:30 again, although 02:30 exists on this day
++    "2027-03-30T00:30:00.000Z", // 02:30
++  ]);
++});
++
++test("a daily time repeated by the autumn clock change runs once, the first time", async () => {
++  // On 31 October 2027 the clocks go back from 03:00 to 02:00.
++  const { clock, startedAt } = setupDaily(new Date(2027, 9, 30, 12).getTime(), { hour: 2, minute: 30 });
++
++  await clock.advance(48 * HOUR);
++  assert.deepEqual(startedAt, ["2027-10-31T00:30:00.000Z", "2027-11-01T01:30:00.000Z"]);
++});
++
++test("only one job runs at a time by default, a waiting one starts when the pump is free", async () => {
++  const { clock, scheduler, log, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(10 * SECOND));
++  scheduler.every("basil", 60 * SECOND, takes(10 * SECOND));
++  scheduler.start();
++
++  await clock.advance(80 * SECOND);
++  assert.deepEqual(log, ["60 herbs started", "70 herbs finished", "70 basil started", "80 basil finished"]);
++});
++
++test("maxRunning jobs run at once, the next one when the first of them ends", async () => {
++  const { clock, scheduler, log, takes } = setup({ maxRunning: 2 });
++  scheduler.every("herbs", 60 * SECOND, takes(20 * SECOND));
++  scheduler.every("basil", 60 * SECOND, takes(10 * SECOND));
++  scheduler.every("mint", 60 * SECOND, takes(10 * SECOND));
++  scheduler.start();
++
++  await clock.advance(80 * SECOND);
++  assert.deepEqual(log, [
++    "60 herbs started",
++    "60 basil started",
++    "70 basil finished",
++    "70 mint started",
++    "80 herbs finished",
++    "80 mint finished",
++  ]);
++});
++
++test("of the jobs waiting for a pump, higher priority goes first, then the one due longest", async () => {
++  const { clock, scheduler, log, takes } = setup();
++  scheduler.every("first", 10 * SECOND, takes(100 * SECOND));
++  scheduler.every("low-late", 30 * SECOND, succeed);
++  scheduler.every("low-early", 20 * SECOND, succeed);
++  scheduler.every("high", 40 * SECOND, succeed, { priority: 1 });
++  scheduler.start();
++
++  await clock.advance(110 * SECOND);
++  assert.deepEqual(
++    log.filter((entry) => entry.endsWith("started")),
++    ["10 first started", "110 high started", "110 low-early started", "110 low-late started"],
++  );
++});
++
++test("a job reports its start and its success with name and time", async () => {
++  const { clock, scheduler, events, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(5 * SECOND));
++  scheduler.start();
++
++  await clock.advance(65 * SECOND);
++  assert.deepEqual(events, [
++    { type: "started", job: "herbs", at: 60 * SECOND },
++    { type: "finished", job: "herbs", at: 65 * SECOND },
++  ]);
++});
++
++test("a failure without retries is reported and the job waits for its next slot", async () => {
++  const { clock, scheduler, events } = setup();
++  const error = new Error("valve stuck");
++  scheduler.every("herbs", 60 * SECOND, async () => {
++    throw error;
++  });
++  scheduler.start();
++
++  await clock.advance(60 * SECOND);
++  assert.deepEqual(events[1], { type: "failed", job: "herbs", at: 60 * SECOND, error, retryAt: null });
++  assert.deepEqual(scheduler.upcoming(), [{ name: "herbs", dueAt: 120 * SECOND }]);
++});
++
++test("retries wait 30s, doubling up to 5 minutes, counted from the failure", async () => {
++  const { clock, scheduler, events } = setup();
++  scheduler.every("herbs", HOUR, fail, { retries: 6 });
++  scheduler.start();
++
++  await clock.advance(HOUR + 20 * MINUTE);
++  const afterFirst = startsOf(events).map((at) => at - HOUR / SECOND);
++  assert.deepEqual(afterFirst, [0, 30, 90, 210, 450, 750, 1050]);
++  assert.equal(events.at(-1).retryAt, null);
++  assert.deepEqual(scheduler.upcoming(), [{ name: "herbs", dueAt: 2 * HOUR }]);
++});
++
++test("slots that pass while a retry is pending are not run", async () => {
++  const { clock, scheduler, events } = setup();
++  let calls = 0;
++  const failOnce = () => {
++    calls += 1;
++    if (calls === 1) {
++      fail();
++    }
++  };
++  scheduler.every("herbs", 10 * SECOND, failOnce, { retries: 1 });
++  scheduler.start();
++
++  await clock.advance(50 * SECOND);
++  assert.deepEqual(startsOf(events), [10, 40, 50]);
++});
++
++test("once retries are used up, later slots get none until a run succeeds", async () => {
++  const { clock, scheduler, events } = setup();
++  let broken = true;
++  const run = () => {
++    if (broken) {
++      fail();
++    }
++  };
++  scheduler.every("herbs", HOUR, run, { retries: 1 });
++  scheduler.start();
++  const retryTimes = () => events.filter((event) => event.type === "failed").map((event) => event.retryAt);
++
++  await clock.advance(2 * HOUR);
++  assert.deepEqual(retryTimes(), [HOUR + 30 * SECOND, null, null]);
++
++  broken = false;
++  await clock.advance(HOUR);
++  broken = true;
++  await clock.advance(HOUR);
++  assert.equal(retryTimes().at(-1), 4 * HOUR + 30 * SECOND);
++});
++
++test("a daily job that used up its retries waits for tomorrow", async () => {
++  const clock = new FakeClock(january(11, 6));
++  const scheduler = new Scheduler({ clock });
++  scheduler.daily("tomatoes", { hour: 6, minute: 30 }, fail, { retries: 1 });
++  scheduler.start();
++
++  await clock.advance(31 * MINUTE);
++  assert.deepEqual(scheduler.upcoming(), [{ name: "tomatoes", dueAt: january(12, 6, 30) }]);
++});
++
++test("cancel forgets a waiting job and says whether there was one", async () => {
++  const { clock, scheduler, log } = setup();
++  scheduler.every("herbs", 60 * SECOND, succeed);
++  scheduler.every("basil", 90 * SECOND, succeed);
++  scheduler.start();
++
++  assert.equal(scheduler.cancel("herbs"), true);
++  assert.equal(scheduler.cancel("herbs"), false);
++  await clock.advance(100 * SECOND);
++  assert.deepEqual(log, ["90 basil started", "90 basil finished"]);
++});
++
++test("cancel drops a pending retry", async () => {
++  const { clock, scheduler, events } = setup();
++  scheduler.every("herbs", 60 * SECOND, fail, { retries: 1 });
++  scheduler.start();
++  await clock.advance(60 * SECOND);
++
++  scheduler.cancel("herbs");
++  await clock.advance(HOUR);
++  assert.deepEqual(startsOf(events), [60]);
++});
++
++test("a cancelled run finishes and keeps its pump, even if the name is scheduled again", async () => {
++  const { clock, scheduler, log, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(100 * SECOND));
++  scheduler.start();
++  await clock.advance(70 * SECOND);
++
++  scheduler.cancel("herbs");
++  scheduler.every("herbs", 10 * SECOND, succeed);
++  await clock.advance(90 * SECOND);
++  assert.deepEqual(log, ["60 herbs started", "160 herbs finished", "160 herbs started", "160 herbs finished"]);
++});
++
++test("upcoming lists the waiting jobs, soonest first, also those overdue for a pump", async () => {
++  const { clock, scheduler, takes } = setup();
++  scheduler.every("late", 90 * SECOND, succeed);
++  scheduler.every("busy", 30 * SECOND, takes(HOUR));
++  scheduler.every("soon", 60 * SECOND, succeed);
++  assert.deepEqual(scheduler.upcoming(), []);
++  scheduler.start();
++
++  await clock.advance(100 * SECOND);
++  assert.deepEqual(scheduler.upcoming(), [
++    { name: "soon", dueAt: 60 * SECOND },
++    { name: "late", dueAt: 90 * SECOND },
++  ]);
++});
++
++test("a second start does not move the slots", async () => {
++  const { clock, scheduler, events } = setup();
++  scheduler.every("herbs", 60 * SECOND, succeed);
++  scheduler.start();
++  await clock.advance(30 * SECOND);
++  scheduler.start();
++
++  await clock.advance(30 * SECOND);
++  assert.deepEqual(startsOf(events), [60]);
++});
++
++test("stop lets the run in progress end and starts no other", async () => {
++  const { clock, scheduler, log, takes } = setup();
++  scheduler.every("herbs", 60 * SECOND, takes(10 * SECOND));
++  scheduler.every("basil", 60 * SECOND, succeed);
++  scheduler.start();
++  await clock.advance(65 * SECOND);
++  let stopped = false;
++  const stopping = scheduler.stop().then(() => {
++    stopped = true;
++  });
++  assert.deepEqual(scheduler.upcoming(), []);
++
++  await clock.advance(4 * SECOND);
++  assert.equal(stopped, false);
++  await clock.advance(HOUR);
++  await stopping;
++  assert.deepEqual(log, ["60 herbs started", "70 herbs finished"]);
++});
++
++test("stop resolves when the run in progress fails, and its retry does not happen", async () => {
++  const { clock, scheduler, events } = setup();
++  const failLater = async () => {
++    await sleep(clock, 10 * SECOND);
++    fail();
++  };
++  scheduler.every("herbs", 60 * SECOND, failLater, { retries: 1 });
++  scheduler.start();
++  await clock.advance(65 * SECOND);
++  const stopping = scheduler.stop();
++
++  await clock.advance(HOUR);
++  await stopping;
++  assert.deepEqual(startsOf(events), [60]);
++  assert.equal(events[1].retryAt, 100 * SECOND);
++});
++
++test("start after stop plans every job anew from that moment", async () => {
++  const { clock, scheduler } = setup();
++  scheduler.every("herbs", 60 * SECOND, fail, { retries: 1 });
++  await clock.advance(5 * SECOND);
++  scheduler.start();
++  await clock.advance(65 * SECOND); // at 70s, the retry is pending for 95s
++  await scheduler.stop();
++  await clock.advance(30 * SECOND);
++  scheduler.start(); // at 100s
++
++  assert.deepEqual(scheduler.upcoming(), [{ name: "herbs", dueAt: 160 * SECOND }]);
++});
++
++test("without a clock option the system time and timers are used", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
++  let runs = 0;
++  const scheduler = new Scheduler();
++  scheduler.every("herbs", 60 * SECOND, () => {
++    runs += 1;
++  });
++  scheduler.start();
++
++  t.mock.timers.tick(60 * SECOND);
++  assert.equal(runs, 1);
++});
++
++test("the beds of the present greenhouse are watered at these times", async () => {
++  // A copy of greenhouse.json, so that editing the real plan does not break the test.
++  const plan = readPlan({
++    pumps: 1,
++    beds: [
++      { name: "seedlings", valve: 1, every: "45m", water: "40s", priority: 5, retries: 3 },
++      { name: "tomatoes", valve: 2, daily: "06:30", water: "12m", retries: 2 },
++      { name: "cucumbers", valve: 3, daily: "06:30", water: "8m", retries: 2 },
++      { name: "herbs", valve: 4, every: "6h", water: "90s" },
++    ],
++  });
++  const clock = new FakeClock(january(11, 6));
++  const commands = [];
++  const board = {
++    setValve: async (valve, open) => {
++      const time = new Date(clock.now()).toTimeString().slice(0, 8);
++      commands.push(`${time} valve ${valve} ${open ? "open" : "closed"}`);
++    },
++  };
++  const scheduler = new Scheduler({ maxRunning: plan.pumps, clock });
++  scheduleBeds(plan, scheduler, board, clock);
++  scheduler.start();
++
++  await clock.advance(6 * HOUR + 5 * MINUTE);
++  assert.deepEqual(commands, [
++    "06:30:00 valve 2 open",
++    "06:42:00 valve 2 closed",
++    "06:42:00 valve 3 open",
++    "06:50:00 valve 3 closed",
++    "06:50:00 valve 1 open", // due at 06:45, waited for the pump
++    "06:50:40 valve 1 closed",
++    "07:30:00 valve 1 open",
++    "07:30:40 valve 1 closed",
++    "08:15:00 valve 1 open",
++    "08:15:40 valve 1 closed",
++    "09:00:00 valve 1 open",
++    "09:00:40 valve 1 closed",
++    "09:45:00 valve 1 open",
++    "09:45:40 valve 1 closed",
++    "10:30:00 valve 1 open",
++    "10:30:40 valve 1 closed",
++    "11:15:00 valve 1 open",
++    "11:15:40 valve 1 closed",
++    "12:00:00 valve 1 open",
++    "12:00:40 valve 1 closed",
++    "12:00:40 valve 4 open",
++    "12:02:10 valve 4 closed",
++  ]);
++});

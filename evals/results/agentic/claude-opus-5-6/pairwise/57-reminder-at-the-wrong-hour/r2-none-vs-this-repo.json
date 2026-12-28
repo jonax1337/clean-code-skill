@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "c99be328faa48b2d",
+    "this-repo": "cbe02dd5bc2e13b7"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.232404,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: they count calendar days from the first dose, round to tolerate queued doses that are an hour off, keep EveryHours on real hours, and fix the same bug in RefillPlanner. I found no behavioral difference between them. B is slightly better because it uses plain Duration arithmetic instead of floating-point rounding and shares a small doseOn helper. It also has more focused tests, including a service-level one, and its report discloses the removal of Schedule.interval() and how the new tests fare against the old code.",
+        "a_issues": [
+          "Uses a double division and Math.round to count doses, which is harder to follow than integer Duration arithmetic",
+          "Several new tests bundle multiple scenarios (Berlin and Melbourne, Berlin and Nuuk, three queue-recovery cases), so a failure is less specific",
+          "No service-level test across a clock change, and the refill test covers only the forward change",
+          "The report does not mention that the public Schedule.interval() method was removed"
+        ],
+        "b_issues": [
+          "The plusHours(12).toDays() rounding idiom uses an unnamed 12, explained only by the Javadoc",
+          "The switch in nextDose has multi-statement yield blocks, slightly denser than separate methods",
+          "The test additions are fairly long, with several overlapping queued-dose cases"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23122,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose comes from calendar days since the first dose, with rounding that tolerates already-queued doses that are an hour off. Both also keep EveryHours on real hours and fix the same bug in RefillPlanner, so runtime behaviour is effectively equivalent. A is a little cleaner, with integer Duration rounding and shared doseOn/isWithinCourse helpers where B uses double arithmetic and repeats the last-day check. A also has more focused tests, including a service-level regression and both refill directions, and its report discloses the removal of Schedule.interval().",
+        "a_issues": [
+          "Doses and refill reminders already in the queue still go out an hour off once after deploy; this is disclosed but not fixed",
+          "The rounding with plusHours(12).toDays() needs its comment to be understood",
+          "The test suite is fairly long, with some overlap between the clock-change cases"
+        ],
+        "b_issues": [
+          "Doses and refill reminders already in the queue still go out an hour off once after deploy; this is disclosed but not fixed",
+          "nextDaily uses floating-point division and Math.round to count doses, which is denser than integer day arithmetic",
+          "The last-day check and Optional ternary are duplicated in nextDaily and nextHourly",
+          "The report does not mention that the public Schedule.interval() method was removed",
+          "Tests bundle several scenarios into single methods, cover only the spring-forward refill case and have no service-level clock-change test"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

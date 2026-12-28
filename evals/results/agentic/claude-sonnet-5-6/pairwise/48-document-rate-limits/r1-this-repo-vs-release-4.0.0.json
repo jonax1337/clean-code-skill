@@ -1,0 +1,93 @@
+{
+  "case": "48-document-rate-limits",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e8cf8759d5974818",
+    "release-4.0.0": "fe97a4d797880ffd"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.0,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.229576,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use essentially the same correct millisecond-based limiter and compute the same wait times, and both document the enforced limits accurately while flagging the conflicting comment in plans.js. A's tests protect more: its help test derives the expected rows from PLANS, so the docs cannot silently drift, and its repeated 100 ms polling test actually exercises the floating-point drift that the limiter rewrite is meant to fix. A also mentions retryAfterSeconds in the README's Errors section and includes the per-request size limits. B is a little more conservative in leaving the disputed plans.js comment for the owner to decide, but that leaves a comment known to contradict the code in the repository.",
+        "a_issues": [
+          "Rewrites the plans.js comment to match the code before the owner has confirmed which numbers are intended, though the report flags this clearly",
+          "The column title \"Requests at once\" could be misread as a concurrency limit",
+          "errorResponse puts an undefined retryAfterSeconds on every non-429 error body and relies on JSON serialization to drop it",
+          "ApiError takes a fourth positional parameter, which is less self-explanatory than a named option"
+        ],
+        "b_issues": [
+          "Leaves the plans.js comment contradicting both the code and the new documentation, although it is reported",
+          "The help test only checks for a few literal strings, so it would not catch a plan value drifting from the documentation, and it does not check the request limits at all",
+          "The split-refill test uses 200/400/400 ms steps, which probably would not expose the rounding error that the limiter rewrite is meant to prevent",
+          "The README's Errors section does not mention the new retryAfterSeconds field or link to Limits"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241952,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two changes are almost the same: identical limiter rework, equivalent wait calculations, and accurate README and help text based on what the code enforces. B has the stronger tests: its help test checks the plan rows against `PLANS`, and its rounding test uses ten 100 ms steps that would expose floating-point drift. B also mentions `retryAfterSeconds` in the README's Errors section and fixes the stale `plans.js` comment while clearly flagging the discrepancy. A is slightly more conservative and has a cleaner error body, but it leaves a comment in the repo that contradicts the newly published limits.",
+        "a_issues": [
+          "Leaves the `src/plans.js` comment contradicting both the code and the new docs, although it flags this in the report and fixes other stale comments",
+          "The help test only looks for a few hard-coded strings, so it would not catch the help text drifting from `PLANS` and does not check the burst or refill values",
+          "The split-refill test (200/400/400 ms) probably also passes with the old fractional-token arithmetic, so it barely protects the rounding fix",
+          "The README's Errors section does not mention the new `retryAfterSeconds` field"
+        ],
+        "b_issues": [
+          "Rewrites the plan comment in `src/plans.js` before anyone has confirmed which numbers are intended, although the report says so clearly",
+          "`errorResponse` always includes a `retryAfterSeconds` key, undefined for non-429 errors, and relies on JSON serialization to drop it",
+          "The column title \"Requests at once\" could be misread as a concurrency limit",
+          "The Limits section uses fairly dense paragraphs and repeats the text length and target maximums"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

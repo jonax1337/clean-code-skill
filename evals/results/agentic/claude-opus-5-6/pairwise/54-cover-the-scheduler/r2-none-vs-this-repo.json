@@ -1,0 +1,92 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "e4a2df2a5eacee0b",
+    "this-repo": "80a182d41d8734eb"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.304312,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only a test file, reuse the existing FakeClock, leave the scheduler untouched, and pin the questionable used-up-retries behavior with a comment. B protects the rework somewhat better: it covers filling only the free places when several jobs come due while another runs, cancelling a pending retry, a run that fails after stop, and the default clock. A is more compact, with one flexible setup helper, but it leaves those cases open. B's report also surfaces more real oddities, such as the spring clock-change slip and the misleading retryAt after stop.",
+        "a_issues": [
+          "No test has one job running while several others come due with maxRunning > 1, so dropping the `- this.#runs.size` part of the launch limit would probably go unnoticed",
+          "Does not pin that cancel drops a pending retry, or that a run failing after stop() is not retried",
+          "Does not exercise the default system clock or default onEvent, and checks only the error type for invalid intervals",
+          "Report does not mention the daylight saving slip for daily times between 02:00 and 03:00, or the retryAt announced after stop()"
+        ],
+        "b_issues": [
+          "Longer file with several overlapping setups (loggedScheduler, dailyScheduler, failuresWithin and inline schedulers) where one helper could serve",
+          "The defaults test uses node's mock timers and leaves the scheduler running at the end, which is a little more fragile than the FakeClock tests",
+          "Checks for a leftover timer only after stop, not after the last job is cancelled"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.3125,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both add a single well-organised test file that pins current behaviour through the existing FakeClock, leave `src/scheduler.js` alone, and flag the retry-count oddity in a comment and in the report. A protects more of what the rework could break: jobs due together when only some places are free, a run that fails during `stop()`, cancelling a pending retry, and the default system clock. B is more compact and checks the leftover timer after `cancel`, but none of its tests would notice if the scheduler ignored already running jobs when launching several due ones. A's report also surfaces two further real oddities, the spring clock change and the announced retry after `stop()`.",
+        "a_issues": [
+          "At 562 lines and 43 tests it is long, and some cases overlap, such as the several cancel and stop variants",
+          "Does not check that cancelling the last job clears its timer",
+          "The default-clock test relies on node's mock timers instead of the repository's FakeClock, a second mechanism to understand",
+          "The spring clock-change oddity and the double run after cancel and re-add are only reported, not pinned"
+        ],
+        "b_issues": [
+          "No test has several jobs coming due while only some places are free, so launching more than `maxRunning` in that case would go unnoticed",
+          "No test for `stop()` while the run in progress fails, or for cancelling a job that is waiting for its retry",
+          "The default system clock and default `onEvent` are never exercised",
+          "The report misses the daily-time slip at the spring clock change and the `retryAt` announced after `stop()`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

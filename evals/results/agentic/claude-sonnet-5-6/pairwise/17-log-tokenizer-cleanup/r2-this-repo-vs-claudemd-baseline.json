@@ -1,0 +1,90 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cdee45a5d1c42917",
+    "claudemd-baseline": "d7c538564c70b5cc"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.186432,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split `next()` into nearly the same set of small methods with a named `State` and one place for error termination, and both appear to preserve every token, error and offset. A better meets the 'must not get slower' constraint: it marks `next` and the helpers `#[inline]`, explains why in a comment, and reports the binary 7-10% faster with gains on all benchmarked line types. B reports the binary as unchanged and admits up to 7% more time on some line shapes. B's `find` helper is slightly more elegant, but A's tests cover a bit more, including polling a finished stream and errors after multi-byte characters.",
+        "a_issues": [
+          "Many `#[inline]` hints, including on trivial private helpers, add some noise",
+          "The error table test checks only the last result, not the tokens before it",
+          "The `unquoted_end` closure combined with an embedded quote check is slightly less obvious than a plain find"
+        ],
+        "b_issues": [
+          "Its own benchmarks show up to 7% more time on some line shapes (short tokens, long quoted values or timestamps, error lines), which is weak against a strict no-slowdown requirement",
+          "`next` has no `#[inline]`, and no comment says the inline hints or `position`-based scanning matter for speed, so a later edit could regress it",
+          "Offsets are passed as parameters while also being stored in `self.pos`, which is slightly redundant",
+          "No test for polling a stream again after it finishes normally"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.181132,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split `next()` into small per-token methods with a named `State` and one place that ends the stream on error, and by reading the code both keep the same tokens, errors and offsets. The difference is the hard 'must not get slower' requirement. B reports the binary 7-10% faster and every library benchmark faster, and it documents why the `#[inline]` hints matter. A reports a flat binary time and up to 7% more time on some cases, including short tokens, long quoted values and error lines. A's code is slightly more compact, but B's performance evidence and somewhat broader tests make it the safer merge.",
+        "a_issues": [
+          "Its own benchmarks show up to 7% more time for some line shapes (short tokens, long quoted values, long timestamps, error lines), which is uncomfortable given the 'must not get slower' requirement",
+          "The scanning loops were changed to `position` searches for speed and `#[inline]` was added throughout, but no code comment warns maintainers that these choices are performance-sensitive",
+          "The report does not mention that the derived `Debug` output of the public `Tokens` type changes"
+        ],
+        "b_issues": [
+          "Splits the work across more pieces (methods plus free `closing_*`/`unquoted_end` helpers), so following one token type means jumping between two places",
+          "`unquoted_end` keeps a manual index loop with a separate quote check, which is a little less direct than a single search",
+          "The malformed-token test checks only the last result, not the tokens before the error"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

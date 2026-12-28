@@ -1,0 +1,238 @@
+diff --git a/shop/checkout.py b/shop/checkout.py
+index 5e06454..05b974f 100644
+--- a/shop/checkout.py
++++ b/shop/checkout.py
+@@ -1,17 +1,17 @@
+ """Order checkout: prices an order, reserves stock, charges the customer and sends the receipt."""
+ 
+ import logging
+ from decimal import ROUND_HALF_UP, Decimal
+ 
+ from shop.coupons import CouponBook
+ from shop.errors import OrderRejected, OutOfStock, PaymentDeclined
+ from shop.inventory import Inventory
+-from shop.models import Customer, Order
++from shop.models import Customer, Item, Order
+ from shop.payments import PaymentGateway, ReceiptNotifier
+ from shop.pricing import tax_rate
+ 
+ logger = logging.getLogger(__name__)
+ 
+ SHIPPING_CENTS = 490
+ FREE_SHIPPING_FROM_CENTS = 5000
+ VIP_DISCOUNT_PERCENT = 5
+@@ -21,74 +21,109 @@ def process_order(
+     order: Order,
+     customer: Customer,
+     inventory: Inventory,
+     gateway: PaymentGateway,
+     notifier: ReceiptNotifier,
+     coupons: CouponBook,
+ ) -> str:
+     """Checks out the order and returns the receipt id of the payment."""
++    _validate_items(order)
++    total = _total_cents(order, customer, coupons)
++    _reserve_stock(order, inventory)
++    receipt_id = _charge(order, customer, total, inventory, gateway)
++    _mark_paid(order, total, inventory, coupons)
++    _send_receipt(order, customer, receipt_id, notifier)
++    return receipt_id
++
++
++def _validate_items(order: Order) -> None:
+     if not order.items:
+         raise OrderRejected("order has no items")
+     for item in order.items:
+         if item.quantity <= 0:
+             raise OrderRejected(f"invalid quantity for {item.sku}")
+ 
++
++def _total_cents(order: Order, customer: Customer, coupons: CouponBook) -> int:
+     # Tax is rounded per line, as the accounting export expects, and is charged on the undiscounted line price.
+     rate = tax_rate(customer.country)
+     subtotal = 0
+     tax = 0
+     for item in order.items:
+         line_cents = item.unit_price_cents * item.quantity
+         subtotal += line_cents
+-        tax += int((Decimal(line_cents) * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++        tax += _tax_cents(line_cents, rate)
++
++    discounted = subtotal - _discount_cents(subtotal, order, customer, coupons)
++    shipping = 0 if discounted >= FREE_SHIPPING_FROM_CENTS else SHIPPING_CENTS
++    return discounted + tax + shipping
++
++
++def _tax_cents(line_cents: int, rate: Decimal) -> int:
++    return int((Decimal(line_cents) * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++
+ 
++def _discount_cents(subtotal: int, order: Order, customer: Customer, coupons: CouponBook) -> int:
++    """Applies the coupon first; the VIP discount is taken from what remains."""
+     discount = 0
+     if order.coupon is not None:
+         percent = coupons.discount_percent(order.coupon)
+         if percent is None:
+             raise OrderRejected(f"invalid coupon: {order.coupon}")
+         discount += subtotal * percent // 100
+     if customer.vip:
+         discount += (subtotal - discount) * VIP_DISCOUNT_PERCENT // 100
+-    shipping = 0 if subtotal - discount >= FREE_SHIPPING_FROM_CENTS else SHIPPING_CENTS
+-    total = subtotal - discount + tax + shipping
++    return discount
+ 
++
++def _reserve_stock(order: Order, inventory: Inventory) -> None:
++    """Reserves every item, or none if one of them is out of stock."""
+     reserved = []
+     try:
+         for item in order.items:
+             inventory.reserve(item.sku, item.quantity)
+             reserved.append(item)
+     except OutOfStock as error:
+-        for item in reserved:
+-            inventory.release(item.sku, item.quantity)
++        _release_stock(reserved, inventory)
+         order.status = "rejected"
+         raise OrderRejected(f"out of stock: {error.sku}") from error
+ 
++
++def _release_stock(items: list[Item], inventory: Inventory) -> None:
++    for item in items:
++        inventory.release(item.sku, item.quantity)
++
++
++def _charge(order: Order, customer: Customer, total: int, inventory: Inventory, gateway: PaymentGateway) -> str:
++    """Charges the customer; a declined payment gives the reserved stock back."""
+     try:
+-        receipt_id = gateway.charge(customer.email, total)
++        return gateway.charge(customer.email, total)
+     except PaymentDeclined as error:
+-        for item in reserved:
+-            inventory.release(item.sku, item.quantity)
++        _release_stock(order.items, inventory)
+         order.status = "payment_failed"
+         raise OrderRejected(f"payment declined: {error}") from error
+ 
++
++def _mark_paid(order: Order, total: int, inventory: Inventory, coupons: CouponBook) -> None:
+     for item in order.items:
+         inventory.commit(item.sku, item.quantity)
+     if order.coupon is not None:
+         coupons.redeem(order.coupon)
+     order.status = "paid"
+     order.total_cents = total
+     logger.info("order %s paid: %s cents", order.id, total)
+ 
++
++def _send_receipt(order: Order, customer: Customer, receipt_id: str, notifier: ReceiptNotifier) -> None:
++    """A failure is only logged, because the customer has already been charged."""
+     try:
+         notifier.send_receipt(customer.email, order.id, receipt_id)
+     except Exception:
+         logger.warning("receipt for order %s could not be sent", order.id, exc_info=True)
+-    return receipt_id
+ 
+ 
+ def refund_order(order: Order, customer: Customer, inventory: Inventory, gateway: PaymentGateway) -> None:
+     """Refunds a paid order in full and puts its items back into stock."""
+     if order.status != "paid":
+         raise OrderRejected(f"order {order.id} is not paid")
+     gateway.refund(customer.email, order.total_cents)
+     for item in order.items:
+diff --git a/tests/test_checkout.py b/tests/test_checkout.py
+index a473028..cafab55 100644
+--- a/tests/test_checkout.py
++++ b/tests/test_checkout.py
+@@ -70,8 +70,91 @@ def test_refund_puts_the_items_back(inventory, gateway, notifier, coupons):
+     assert gateway.refunds == [("ada@example.com", 2870)]
+     assert order.status == "refunded"
+     assert inventory.available("pen") == 10
+ 
+ 
+ def test_unpaid_order_cannot_be_refunded(inventory, gateway):
+     with pytest.raises(OrderRejected, match="not paid"):
+         refund_order(make_order(Item("pen", 1, 100)), CUSTOMER, inventory, gateway)
++
++
++@pytest.mark.parametrize(
++    ("country", "vip", "coupon", "price", "total"),
++    [
++        ("DE", False, None, 4999, 4999 + 950 + 490),
++        ("DE", False, None, 5000, 5000 + 950),
++        ("DE", True, None, 5263, 5263 - 263 + 1000),
++        ("DE", True, None, 5262, 5262 - 263 + 1000 + 490),
++        ("DE", True, "SPRING10", 999, 999 - 99 - 45 + 190 + 490),
++        ("FR", False, None, 1000, 1000 + 200 + 490),
++        ("CH", False, None, 1000, 1000 + 81 + 490),
++        ("US", False, None, 1000, 1000 + 210 + 490),
++        ("DE", False, None, 50, 50 + 10 + 490),
++    ],
++)
++def test_total_for_discounts_shipping_and_tax(
++    country, vip, coupon, price, total, inventory, gateway, notifier, coupons
++):
++    customer = Customer(email="ada@example.com", country=country, vip=vip)
++    order = make_order(Item("pen", 1, price), coupon=coupon)
++
++    process_order(order, customer, inventory, gateway, notifier, coupons)
++
++    assert order.total_cents == total
++
++
++def test_tax_is_rounded_per_line(inventory, gateway, notifier, coupons):
++    order = make_order(Item("pen", 1, 50), Item("ink", 1, 50))
++
++    process_order(order, CUSTOMER, inventory, gateway, notifier, coupons)
++
++    # 9.5 rounds up to 10 on each line; rounding the sum would give 19
++    assert order.total_cents == 100 + 20 + 490
++
++
++@pytest.mark.parametrize(
++    ("order", "message"),
++    [
++        (make_order(Item("pen", 1, 100), Item("ink", 0, 100), coupon="NOPE"), "invalid quantity for ink"),
++        (make_order(Item("ink", 99, 100), coupon="NOPE"), "invalid coupon: NOPE"),
++    ],
++)
++def test_invalid_order_is_rejected_before_stock_is_touched(order, message, inventory, gateway, notifier, coupons):
++    with pytest.raises(OrderRejected, match=message):
++        process_order(order, CUSTOMER, inventory, gateway, notifier, coupons)
++
++    assert (order.status, inventory.log, gateway.charges) == ("new", [], [])
++
++
++def test_out_of_stock_releases_only_what_was_reserved(inventory, gateway, notifier, coupons):
++    order = make_order(Item("pen", 2, 100), Item("ink", 4, 100), coupon="SPRING10")
++
++    with pytest.raises(OrderRejected, match="out of stock: ink"):
++        process_order(order, CUSTOMER, inventory, gateway, notifier, coupons)
++
++    assert inventory.log == [("reserve", "pen", 2), ("release", "pen", 2)]
++
++
++def test_unexpected_gateway_error_propagates_and_keeps_the_reservation(inventory, gateway, notifier, coupons):
++    def fail(email, amount_cents):
++        raise TimeoutError("gateway timeout")
++
++    gateway.charge = fail
++    order = make_order(Item("pen", 2, 100))
++
++    with pytest.raises(TimeoutError):
++        process_order(order, CUSTOMER, inventory, gateway, notifier, coupons)
++
++    assert (order.status, inventory.log) == ("new", [("reserve", "pen", 2)])
++
++
++def test_failed_receipt_is_logged_and_the_order_stays_paid(inventory, gateway, notifier, coupons, caplog):
++    def fail(email, order_id, receipt_id):
++        raise ConnectionError("mail server down")
++
++    notifier.send_receipt = fail
++    order = make_order(Item("pen", 1, 100))
++
++    receipt_id = process_order(order, CUSTOMER, inventory, gateway, notifier, coupons)
++
++    assert (receipt_id, order.status) == ("rcpt-1", "paid")
++    assert "receipt for order 7 could not be sent" in caplog.text

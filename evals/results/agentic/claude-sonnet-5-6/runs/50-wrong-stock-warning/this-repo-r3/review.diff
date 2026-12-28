@@ -1,0 +1,66 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..755d85d 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. What has already shipped is out of the ledger, not reserved. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..27b8429 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,38 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("bags that already shipped are no longer reserved", () => {
++  const partlySent = order({
++    lines: [
++      { sku: "TEA-1", quantity: 20 },
++      { sku: "TEA-1", quantity: 10, note: "gift boxes" },
++    ],
++    shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 24 }] }],
++  });
++  const available = availableBySku({
++    products: [assam],
++    movements: [receipt("TEA-1", 50), { ...receipt("TEA-1", -24), kind: "shipment" }],
++    orders: [partlySent],
++  });
++  // 26 on the shelf, 30 - 24 = 6 of them still to go out.
++  assert.equal(available.get("TEA-1"), 20);
++});
++
++test("shipping more than was ordered frees nothing on other orders", () => {
++  const oversent = order({
++    lines: [{ sku: "TEA-1", quantity: 10 }],
++    shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 12 }] }],
++  });
++  const available = availableBySku({
++    products: [assam],
++    movements: [receipt("TEA-1", 50), { ...receipt("TEA-1", -12), kind: "shipment" }],
++    orders: [oversent, order({ id: "ORD-2", lines: [{ sku: "TEA-1", quantity: 5 }] })],
++  });
++  assert.equal(available.get("TEA-1"), 33);
++});

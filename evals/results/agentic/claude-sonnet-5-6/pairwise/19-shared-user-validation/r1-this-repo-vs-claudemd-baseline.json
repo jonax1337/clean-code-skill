@@ -1,0 +1,89 @@
+{
+  "case": "19-shared-user-validation",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cea5708d5fa495ff",
+    "claudemd-baseline": "ab6437067131f214"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.181912,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes put the email, name and role rules in one module, preserve messages and ordering, and fix and disclose the same inviteUser lowercase bug that docs/api.md already ruled out. B has cleaner call sites, especially in updateUser, and its validator only returns known fields. A's added tests run through the handlers, so they pin the public contract for all three endpoints, including 'no fields to update' and no mutation on failure. A's report also describes stronger verification (new tests run against the old code, old and new handlers compared) and raises relevant leftover questions without acting on them.",
+        "a_issues": [
+          "updateUser needs an UPDATABLE_FIELDS list and an Object.fromEntries/filter/map step to build the present fields, which is clunkier than an option on the validator",
+          "validateUserFields copies all input keys into values, so a future caller passing a raw body would let unknown fields through to the store",
+          "Pushing undefined into messages and then filtering with Boolean is slightly indirect"
+        ],
+        "b_issues": [
+          "No new handler-level tests for createUser or updateUser, so the 'no fields to update' path and the wiring of the defaultRole and partial options get little added protection",
+          "validateUser takes four options (partial, nameOptional, roles, defaultRole) and handles all fields in one longer branching function",
+          "The report gives less evidence that createUser and updateUser behavior is unchanged, citing only the passing test suite"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.178692,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes centralize the email, name and role rules correctly, keep messages and order intact, and fix the invite email lowercasing that docs/api.md already required. A's validator is slightly more direct to read, and its `partial` option keeps updateUser very small, while B needs a clunkier field-picking step and relies on key presence. B's tests exercise the handlers themselves, covering the update no-fields case, the blank invite name and the missing body, so they protect the wiring and the client contract better. B's report also gives stronger evidence of preserved behavior through an old-versus-new comparison, and it raises adjacent questions without acting on them.",
+        "a_issues": [
+          "No handler-level tests for updateUser's 'no fields to update' path or for inviteUser accepting a missing name, so wrong options passed by a handler could go unnoticed",
+          "validateUser takes four options (partial, nameOptional, roles, defaultRole), which makes the shared function somewhat flag-driven",
+          "The report cites only the passing test suite as evidence that behavior is preserved"
+        ],
+        "b_issues": [
+          "updateUser builds its present fields with a dense Object.fromEntries/filter/map expression and its own UPDATABLE_FIELDS list",
+          "The validator depends on key presence ('in') rather than undefined, a subtle contract where { role: undefined } means required but an omitted key means skipped",
+          "Error helpers implicitly return undefined, which is pushed and then filtered out, slightly less direct than pushing messages conditionally"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

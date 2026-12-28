@@ -1,0 +1,142 @@
+diff --git a/src/frame.rs b/src/frame.rs
+index 5c4de8d..078cb4b 100644
+--- a/src/frame.rs
++++ b/src/frame.rs
+@@ -1,25 +1,60 @@
+ //! The one-line format shared by the pager gateway and the journal (see docs/gateway.md).
+ 
+ use crate::alert::{Alert, Reference};
+ use crate::error::Error;
+ use crate::escape::{escape, unescape};
+ 
++/// The gateway's limit in bytes, including the line feed.
++const MAX_FRAME_LEN: usize = 160;
++const CUT_MARK: char = '…';
++
+ /// The frame of an alert, without the line feed that ends it.
+ pub fn encode(reference: Reference, alert: &Alert) -> String {
+     format!(
+         "[{}] {}: {} {}",
+         alert.severity(),
+         alert.device(),
+         escape(alert.text()),
+         reference
+     )
+ }
+ 
++/// Like [`encode`], but cuts the text where needed so that the gateway accepts the frame.
++pub fn encode_for_gateway(reference: Reference, alert: &Alert) -> String {
++    let frame = encode(reference, alert);
++    // The line feed takes one byte of the limit.
++    let max_len = MAX_FRAME_LEN - 1;
++    if frame.len() <= max_len {
++        return frame;
++    }
++    let text = alert.text();
++    let escaped_len = escape(text).len();
++    let room = max_len - (frame.len() - escaped_len) - CUT_MARK.len_utf8();
++
++    // Cut the text before escaping it, so no character or escape is split.
++    let mut used = 0;
++    let mut kept = String::new();
++    for c in text.chars() {
++        used += escape(c.encode_utf8(&mut [0; 4])).len();
++        if used > room {
++            break;
++        }
++        kept.push(c);
++    }
++    format!(
++        "[{}] {}: {}{CUT_MARK} {}",
++        alert.severity(),
++        alert.device(),
++        escape(&kept),
++        reference
++    )
++}
++
+ /// Reads a frame back into the alert and its reference.
+ pub fn decode(frame: &str) -> Result<(Reference, Alert), Error> {
+     let malformed = || Error::MalformedFrame(frame.to_string());
+     let (severity, rest) = frame
+         .strip_prefix('[')
+         .and_then(|rest| rest.split_once("] "))
+         .ok_or_else(malformed)?;
+     let (device, rest) = rest.split_once(": ").ok_or_else(malformed)?;
+diff --git a/src/relay.rs b/src/relay.rs
+index ce205f5..abbe73f 100644
+--- a/src/relay.rs
++++ b/src/relay.rs
+@@ -23,14 +23,14 @@ impl<'a, W: Write> Relay<'a, W> {
+         Relay { gateway, journal }
+     }
+ 
+     pub fn raise(&mut self, alert: Alert) -> Result<Outcome, Error> {
+         if let Some(reference) = self.journal.find_open(&alert) {
+             return Ok(Outcome::AlreadyOpen(reference));
+         }
+         let reference = self.journal.next_reference();
+-        writeln!(self.gateway, "{}", frame::encode(reference, &alert))?;
++        writeln!(self.gateway, "{}", frame::encode_for_gateway(reference, &alert))?;
+         self.gateway.flush()?;
+         self.journal.record(reference, alert);
+         Ok(Outcome::Sent(reference))
+     }
+ }
+diff --git a/tests/relay.rs b/tests/relay.rs
+index a0d47a3..1c98444 100644
+--- a/tests/relay.rs
++++ b/tests/relay.rs
+@@ -54,8 +54,52 @@ fn a_higher_severity_is_a_new_alert() {
+ #[test]
+ fn an_acknowledged_alert_is_sent_again() {
+     let mut journal = Journal::default();
+     raise(&mut journal, alert("Door open"));
+     journal.acknowledge("0001".parse().unwrap()).unwrap();
+     let (_, sent) = raise(&mut journal, alert("Door open"));
+     assert_eq!(sent, "[CRIT] freezer-3: Door open #0002\n");
+ }
++
++#[test]
++fn an_alert_that_just_fits_is_left_alone() {
++    // 24 bytes surround the text, and the line feed is one more.
++    let text = "a".repeat(135);
++    let (_, sent) = raise(&mut Journal::default(), alert(&text));
++    assert_eq!(sent, format!("[CRIT] freezer-3: {text} #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_long_text_is_cut_to_fit() {
++    let (_, sent) = raise(&mut Journal::default(), alert(&"a".repeat(136)));
++    let kept = "a".repeat(132);
++    assert_eq!(sent, format!("[CRIT] freezer-3: {kept}… #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_cut_does_not_split_characters_or_escapes() {
++    for unit in ["°", "−", "🧊", "\n", "\\"] {
++        for pad in 1..5 {
++            let text = "a".repeat(pad) + &unit.repeat(100);
++            let (_, sent) = raise(&mut Journal::default(), alert(&text));
++            // At most one unit of up to four bytes is left unused.
++            assert!((157..=160).contains(&sent.len()), "{sent}");
++            let journal: Journal = sent.parse().unwrap();
++            let kept = journal.open_alerts()[0].1.text().strip_suffix('…').unwrap();
++            assert!(text.starts_with(kept), "{sent}");
++        }
++    }
++}
++
++#[test]
++fn a_cut_alert_keeps_its_full_text_in_the_journal() {
++    let text = "Door open ".repeat(30);
++    let mut journal = Journal::default();
++    raise(&mut journal, alert(&text));
++    let mut journal = reload(&journal);
++    assert_eq!(journal.open_alerts()[0].1.text(), text);
++    let (repeated, sent) = raise(&mut journal, alert(&text));
++    assert!(matches!(repeated, Outcome::AlreadyOpen(_)));
++    assert_eq!(sent, "");
++}

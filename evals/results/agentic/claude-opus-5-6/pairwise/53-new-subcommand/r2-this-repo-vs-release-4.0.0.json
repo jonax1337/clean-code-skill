@@ -1,0 +1,94 @@
+{
+  "case": "53-new-subcommand",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "b565cddec99b48cb",
+    "release-4.0.0": "2283e9ffeaf4a603"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.324632,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave the same: stock and holds move over, all bad merges are refused before anything is mutated, and undo restores both parts exactly. B's `merge` goes through the existing `add` for the unit and overflow checks and shares an `increase_hold` helper with `hold`, while A re-implements those checks inline. A has the more thorough and better isolated tests, and B has some awkward formatting. B's production code is slightly leaner, and its report warns that older versions cannot read a data file containing a merge line, so I lean narrowly to B.",
+        "a_issues": [
+          "`Stock::merge` repeats the unit-mismatch and `checked_add`/`TooMuch` logic that `Stock::add` already has",
+          "`move_hold` duplicates the `entry(..).or_insert(0) += quantity` line from `hold` instead of sharing it",
+          "The report does not mention that older sparebox versions cannot read a data file containing the new `merge` history line",
+          "The exit-code test adds a second loop for exit code 2 instead of extending the existing list"
+        ],
+        "b_issues": [
+          "The report says 5 of the 18 tests are new, but the diff adds only 4 new test functions and extends an existing undo test",
+          "The refused-merge test compares only `list`, not `history` or `holds`",
+          "The formatting is awkward: one very long array line in the exit-code test and an oddly split or-pattern in `parse_command`",
+          "`merge` calls `self.part(into)?` only for its error and discards the entry returned by `add`, which needs a comment to explain",
+          "`holds_of` repeats the filter already used in `held`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.324488,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same and correctly: stock and holds move over, the merge is journaled with enough data to undo it, and unit mismatch, overflow, missing parts and self-merges are refused without side effects. A is slightly tighter because `merge` reuses `Stock::add` for the unit and overflow checks and shares `increase_hold` with `hold`, while B re-implements those checks inline. B has more focused tests, including a used-up part and history assertions. A's report adds a useful warning that older binaries cannot read a data file containing a merge line, though it miscounts its new tests.",
+        "a_issues": [
+          "The report says 5 of the 18 tests are new, but the diff adds only 4 new test functions",
+          "`merge` needs a separate `self.part(into)?` guard with a comment because `add` would otherwise create the missing target",
+          "The extended array line in the exit-code test is overly long",
+          "No test for merging a part with zero stock at command level, and the refused-merge test does not check the history"
+        ],
+        "b_issues": [
+          "`merge` duplicates the unit-mismatch and checked-add logic already in `Stock::add`",
+          "The hold-increment expression is repeated in `move_hold` instead of being shared with `hold`",
+          "The report does not mention that older versions cannot read a data file containing the new `merge` history line",
+          "The tests are somewhat verbose, with many small near-identical setups"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

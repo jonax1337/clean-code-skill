@@ -1,0 +1,91 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "ce1b7cfeef3fa06e",
+    "claudemd-baseline": "b9b44ddf8d140311"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.25,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.25,
+    "tests": 0.75,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21582,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave almost identically and correctly: one typed command is one undo step, no-op commands are skipped, the cursor is restored, and `airedAt` and `nextId` are preserved. B records history in one place in the session, so any future editing command is undoable automatically, while A requires each command to be wrapped in `undoable`. B's reply echoes the typed line (`Undid: move 3 up`), which is clearer on air than A's `Undone: Letters is at place 2`, which states a position that is no longer true. A has slightly broader per-command tests and avoids B's `name !== \"undo\"` special case, so the gap is small.",
+        "a_issues": [
+          "The undo reply reuses the original command's reply, so messages like `Undone: Letters is at place 2` or `Undone: Paper Boats is 4:10 long` can read as the current state",
+          "Undo is opt-in per command through the `undoable(...)` wrapper, so a new editing command can silently miss it",
+          "Touches every mutating entry in the command table, which makes the diff noisier"
+        ],
+        "b_issues": [
+          "The session special-cases the command by string with `name !== \"undo\"`",
+          "History is pushed in `session.ts` but popped in `commands.ts`, so the logic is split across two files",
+          "The reply echoes ids rather than titles, so `Undid: remove 3` does not name the segment that came back",
+          "The empty-history case returns a plain string instead of throwing `UserError` like other producer mistakes"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.220088,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use the same sound model: a per-command snapshot of `segments` and `selectedId`, restored through a new reducer action that leaves `airedAt` and `nextId` alone and still triggers autosave. A records history in one place in the session, so the diff is smaller and any future editing command is undoable automatically, at the cost of a `name !== \"undo\"` special case. B wraps each command explicitly, which is clean but easy to forget for a new command. B's echo of the old reply can also mislead: `Undone: Letters is at place 2` appears when Letters is no longer there, while A's `Undid: move 3 up` is unambiguous.",
+        "a_issues": [
+          "`session.ts` special-cases the command name `undo` as a string to avoid recording it",
+          "The reply echoes the raw input, so `Undid: remove 3` shows an id and not the segment title",
+          "The empty-history case returns a plain string and does not throw `UserError` as other commands do for impossible requests",
+          "Undo of `add` is only checked through the cursor and id tests, not by asserting the restored segments"
+        ],
+        "b_issues": [
+          "The undo reply reuses the original reply, giving confusing messages such as `Undone: Letters is at place 2` when the segment has just moved away from there",
+          "Every editing command must be wrapped in `undoable(...)`, so a future command can silently miss undo support",
+          "Touches more lines of the command table than needed, and some become quite long"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

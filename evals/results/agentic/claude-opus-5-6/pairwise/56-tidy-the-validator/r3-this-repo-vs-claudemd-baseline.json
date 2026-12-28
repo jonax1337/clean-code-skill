@@ -1,0 +1,95 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e371b8c0f11a80bc",
+    "claudemd-baseline": "fca66033d5121f07"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.346636,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into small per-topic checks in form order, and from reading the diffs both preserve problems, order, messages, sail number mutation and crashes. A's tests pin more of today's behaviour, including the malformed certificate date crash, odd-fee rounding and classes that need no certificate. Its report also discloses the crash on a missing or malformed `received` date, which B leaves out. B's code is slightly more direct, with yielding checks and a single date parse per check, but that does not outweigh A's stronger safety net for a behaviour-preserving refactor.",
+        "a_issues": [
+          "Birth dates are validated with `_is_date` and then parsed again in the age checks, which is slightly roundabout",
+          "Many tiny helpers (`_error`, `_warning`, `_malformed_birth_date`, `_malformed_licence`, `_is_date`) mean more jumping around the file",
+          "`used_licences` also collects `None` and malformed licences, which is harmless but needs some thought to confirm",
+          "The comment about crew who 'get past both `continue`s' describes control flow rather than the rule"
+        ],
+        "b_issues": [
+          "No test pins the `ValueError` on a malformed certificate date, although the report lists it as preserved behaviour",
+          "No tests for half of an odd fee rounding down or for a class without a certificate requirement ignoring an expired one",
+          "The report omits that a missing or malformed `received` date also crashes the whole batch",
+          "`_check_crew_member` is a generator that mutates the `used_licences` list passed to it, a side effect that is easy to miss",
+          "Skipper and crew checks repeat the birth date parsing and the malformed date and licence messages"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.34606,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into small per-topic checks in form order. As far as I can trace, both preserve messages, ordering, the sail number mutation and the crashes. A is somewhat more compact, but it passes a mutable `used_licences` list into a generator that changes it as a side effect. B keeps its checks as plain list-returning functions, at the cost of a few more helpers and parsing dates twice. B's tests pin more of today's behavior, including the certificate crash, weight ordering and odd-fee rounding, and its report also flags the `received` crash.",
+        "a_issues": [
+          "`_check_crew_member` is a generator that mutates the `used_licences` list passed to it, a hidden side effect that depends on lazy evaluation order",
+          "The malformed certificate date crash is reported but not pinned by a test",
+          "No test covers where the weight check falls in the problem order, or rounding of an odd junior fee",
+          "The report omits that a missing or malformed `received` date also crashes the batch",
+          "Large parametrized tables for skipper and crew problems have no case names, so the intent of each case is harder to see"
+        ],
+        "b_issues": [
+          "Birth dates are parsed twice, first in `_is_date` and then again with `date.fromisoformat`",
+          "Many small helpers, including `_malformed_birth_date` and `_malformed_licence`, add some indirection",
+          "The comment about crew 'who get past both `continue`s' describes control flow rather than the rule, and missing or malformed licences are also appended to `used_licences`",
+          "The test file is long, with some overlap between cases"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

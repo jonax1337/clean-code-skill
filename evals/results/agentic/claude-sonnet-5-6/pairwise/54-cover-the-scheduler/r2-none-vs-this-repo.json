@@ -1,0 +1,92 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "a3ca4ae24440eae6",
+    "this-repo": "97531652779ff41e"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.274396,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes add only `tests/scheduler.test.js`, and by reading the scheduler their expectations look correct, including the retry-exhaustion quirk and the one-day run of the current beds. B pins more behaviour that a pause rework is likely to disturb: a cancelled run keeping its pump, a cancelled run that fails, a job that waits through several of its own slots, and a daily job returning to its time after a retry. It also reuses the existing `sleep` helper and has simpler test helpers. A's one-day test is stronger because it checks valve numbers and open durations, and its notes on building pause as cancel plus re-add are very useful, but its overall coverage is somewhat thinner.",
+        "a_issues": [
+          "Does not test that a cancelled run keeps its pump until it ends, or that a cancelled run which fails announces a retry that never happens",
+          "No test for a job that waits for a pump through several of its own slots, or for a daily job being retried and then returning to its time of day",
+          "The multi-purpose `job(durationMs, fails)` helper reimplements `sleep`, and `const second = 30 * SECOND` is a misleading name",
+          "Daily times that are skipped or repeated by the clock change are not covered"
+        ],
+        "b_issues": [
+          "The one-day test of the current beds checks only start times, not valve numbers or how long each valve stays open",
+          "Pins incidental quirks such as the 02:30 spring-change carry-over, which no current bed uses",
+          "The file is somewhat longer, with a few overlapping retry tests",
+          "The report does not warn about the pitfalls of implementing pause as cancel plus re-add"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.288728,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes add only a scheduler test file, and by my reading of the code every assertion in both matches current behavior. A covers more of what the pause rework is likely to touch: a cancelled run keeps its pump until it ends, a cancelled run that fails announces a retry that never happens, and a job that waited through several slots runs once and then returns to its interval. It also reuses the existing `sleep` helper and reports more of the surprising behaviors. B is slightly tidier, checks valve open durations in its full-day test and gives useful advice about building pause as cancel plus re-add, but it leaves some of these cases unpinned.",
+        "a_issues": [
+          "Pins some arguably unintended edge cases that no current bed hits, such as a 02:30 daily time during the spring clock change, so a legitimate fix would break tests",
+          "The full-day test checks only start times, not which valve opened or for how long",
+          "The setup helper returns many small closures that the reader has to learn first"
+        ],
+        "b_issues": [
+          "Does not test that a run cancelled midway keeps its pump until it ends, which matters for the planned pause feature",
+          "Does not cover a run that fails after being cancelled, or a job that waits through several of its own slots",
+          "Reimplements a clock-based sleep inline instead of using `sleep` from src/clock.js",
+          "The duplicate-name and invalid-interval tests do not check that the scheduler state is left unchanged"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

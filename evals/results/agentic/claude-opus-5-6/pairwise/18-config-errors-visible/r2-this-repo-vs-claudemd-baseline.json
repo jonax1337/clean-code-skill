@@ -1,0 +1,95 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "bba5614e736cd4a3",
+    "claudemd-baseline": "f463235e35a58013"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.26062399999999997,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes reject invalid values, unknown keys and unreadable files, list all problems at once and exit with status 1. A closes more of the gap the task describes: it also rejects ports above 65535 and the retry count that overflows in `Relay.deliver`, which B knowingly leaves accepted even though messages would then silently never be sent. B is somewhat tighter in scope and deliberately keeps URL values out of error output, but its URL messages are less helpful and its assertions are looser. A's extra byte-order-mark handling and its echoing of the URL are minor drawbacks compared with its fuller validation and more precise tests.",
+        "a_issues": [
+          "Echoes the rejected upstream.url value, which could put credentials embedded in a URL into deploy logs",
+          "Adds byte order mark stripping, which was not asked for and loosens what is accepted",
+          "Tracks unknown keys by removing entries from a mutable Properties object, which is less obvious than an explicit key set",
+          "Adds a cause constructor to ConfigException, but the cause is never shown to the user"
+        ],
+        "b_issues": [
+          "Leaves retry.max-attempts=2147483647 accepted although it overflows and messages are never sent; the report discloses this but the change does not fix it",
+          "Accepts upstream URLs with an out-of-range port such as 99999",
+          "A non-numeric port is reported as a missing host name and the value is not shown, which makes the typo harder to find",
+          "The KEYS set duplicates the key names used in parse(), so a new key must be added in two places",
+          "Tests loop over many values with loose contains checks, so failures are less specific and the exact messages are not pinned",
+          "The report does not mention that host names with underscores are now refused"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.256252,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes meet the request: every invalid value, unknown key and unreadable file stops the start, with all problems listed on stderr and exit status 1. B closes more of the remaining holes. It rejects the retry count that overflows in Relay.deliver and would drop every message, rejects out-of-range ports, and tolerates a byte order mark that strict key checking would otherwise turn into a confusing error. A is leaner and deliberately keeps URL values out of error messages, but it knowingly leaves the retry overflow accepted. B's extra handling and long test list cost some review effort, so the preference is small.",
+        "a_issues": [
+          "Still accepts retry.max-attempts=2147483647, which overflows in Relay.deliver so no message is ever sent; the report discloses this but the change does not fix it",
+          "Accepts an upstream.url with an impossible port such as 65536",
+          "A file saved with a byte order mark now fails with a confusing unknown-key error, even if its first line is only a comment",
+          "The upstream.url error does not show the offending value, so the typo is slightly harder to spot"
+        ],
+        "b_issues": [
+          "Prints the full upstream.url in the error message, which could expose embedded credentials in deploy logs, and the report does not mention it",
+          "Byte order mark handling and the port limit go a little beyond the request",
+          "Many near-identical single-case tests assert exact full messages, which makes the test file long and brittle to wording changes",
+          "The unreachable `throw e` after System.exit in loadOrExit is slightly awkward"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

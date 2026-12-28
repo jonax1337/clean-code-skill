@@ -1,0 +1,624 @@
+diff --git a/README.md b/README.md
+index b79468f..f57fd62 100644
+--- a/README.md
++++ b/README.md
+@@ -14,26 +14,30 @@ brake-pad               12 pcs  (4 held)
+ ## Commands
+ 
+ | Command | Description |
+ | --- | --- |
+ | `add <part> <quantity> [unit]` | Put stock in; a new part is created (default unit `pcs`) |
+ | `take <part> <quantity>` | Take stock out, as far as it is not on hold |
+ | `hold <part> <quantity> <job>` | Reserve stock for a job; holding more for the same job adds up |
+ | `release <part> <job>` | Give up what a job has on hold |
++| `merge <part> <into>` | Move all stock and holds of a part into another one and remove it |
+ | `list` | Show all parts |
+ | `holds` | Show what is on hold for which job |
+ | `history` | Show all changes, oldest first |
+ | `undo` | Take back the latest change; repeat it to go back further |
+ | `help` | Show the usage text |
+ 
+ Parts and jobs can be typed in any case, with spaces or underscores for dashes: `Brake_Pad` is `brake-pad`.
+ 
+ A part has one unit for good. Stock in another unit is refused, because there is no way to add metres to pieces.
+ 
++When a part was entered under two names, `merge brakepads brake-pad` counts them together as `brake-pad`. Both parts
++have to exist and have the same unit. Jobs keep what they have on hold.
++
+ Stock on hold is promised to its job until the job gives it up.
+ 
+ Every command that changes the stock ends up in the history and can be undone. With `--dry-run` such a command
+ only prints what it would do.
+ 
+ ## Data
+ 
+ Everything is stored in one text file, `sparebox.txt` in the current directory or the file named by
+diff --git a/src/cli.rs b/src/cli.rs
+index 2f939f9..c91fd39 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -6,48 +6,51 @@ Usage: sparebox [--dry-run] <COMMAND>
+ 
+ Keeps track of the spare parts of a bicycle repair co-op.
+ 
+ Commands:
+   add <PART> <QUANTITY> [UNIT]   Put stock in; a new part is created (default unit: pcs)
+   take <PART> <QUANTITY>         Take stock out, as far as it is not on hold
+   hold <PART> <QUANTITY> <JOB>   Reserve stock for a job
+   release <PART> <JOB>           Give up what a job has on hold
++  merge <PART> <INTO>            Move all stock and holds of a part into another one and remove it
+   list                           Show all parts
+   holds                          Show what is on hold for which job
+   history                        Show all changes, oldest first
+   undo                           Take back the latest change
+   help                           Show this help
+ 
+ Options:
+   --dry-run                      Only print what a command would change
+ ";
+ 
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum Command {
+     Add { part: Name, quantity: u32, unit: Option<String> },
+     Take { part: Name, quantity: u32 },
+     Hold { part: Name, quantity: u32, job: Name },
+     Release { part: Name, job: Name },
++    Merge { part: Name, into: Name },
+     List,
+     Holds,
+     History,
+     Undo,
+     Help,
+ }
+ 
+ impl Command {
+     /// Whether the data file has to be written after the command.
+     pub fn changes_stock(&self) -> bool {
+         matches!(
+             self,
+             Command::Add { .. }
+                 | Command::Take { .. }
+                 | Command::Hold { .. }
+                 | Command::Release { .. }
++                | Command::Merge { .. }
+                 | Command::Undo
+         )
+     }
+ }
+ 
+ #[derive(Debug, PartialEq, Eq)]
+ pub struct Invocation {
+     pub command: Command,
+@@ -89,23 +92,26 @@ fn parse_command(words: &[&str]) -> Result<Command, Error> {
+             part: Name::parse(part)?,
+             quantity: parse_quantity(quantity)?,
+             job: Name::parse(job)?,
+         },
+         ["release", part, job] => Command::Release {
+             part: Name::parse(part)?,
+             job: Name::parse(job)?,
+         },
++        ["merge", part, into] => Command::Merge {
++            part: Name::parse(part)?,
++            into: Name::parse(into)?,
++        },
+         ["list"] => Command::List,
+         ["holds"] => Command::Holds,
+         ["history"] => Command::History,
+         ["undo"] => Command::Undo,
+-        [command @ ("add" | "take" | "hold" | "release" | "list" | "holds" | "history" | "undo" | "help"), ..] => {
+-            return Err(Error::WrongArguments(command.to_string()))
+-        }
++        [command @ ("add" | "take" | "hold" | "release" | "merge" | "list" | "holds" | "history" | "undo"
++        | "help"), ..] => return Err(Error::WrongArguments(command.to_string())),
+         [other, ..] => return Err(Error::UnknownCommand(other.to_string())),
+     };
+     Ok(command)
+ }
+ 
+ fn parse_quantity(text: &str) -> Result<u32, Error> {
+     match text.parse() {
+         Ok(quantity) if quantity > 0 => Ok(quantity),
+diff --git a/src/error.rs b/src/error.rs
+index 994cc3f..7fc2ef3 100644
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -3,16 +3,17 @@ use std::fmt;
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum Error {
+     UnknownCommand(String),
+     UnknownOption(String),
+     WrongArguments(String),
+     InvalidName(String),
+     InvalidQuantity(String),
+     InvalidUnit(String),
++    SamePart(String),
+     UnknownPart(String),
+     UnitMismatch { part: String, unit: String, given: String },
+     NotEnough { part: String, free: u32, wanted: u32 },
+     TooMuch(String),
+     NoHold { part: String, job: String },
+     NothingToUndo,
+     CorruptLine(String),
+     Io(String),
+@@ -22,17 +23,18 @@ impl Error {
+     /// 2 for a command that was typed wrong, 1 for one that cannot be carried out.
+     pub fn exit_code(&self) -> u8 {
+         match self {
+             Error::UnknownCommand(_)
+             | Error::UnknownOption(_)
+             | Error::WrongArguments(_)
+             | Error::InvalidName(_)
+             | Error::InvalidQuantity(_)
+-            | Error::InvalidUnit(_) => 2,
++            | Error::InvalidUnit(_)
++            | Error::SamePart(_) => 2,
+             Error::UnknownPart(_)
+             | Error::UnitMismatch { .. }
+             | Error::NotEnough { .. }
+             | Error::TooMuch(_)
+             | Error::NoHold { .. }
+             | Error::NothingToUndo
+             | Error::CorruptLine(_)
+             | Error::Io(_) => 1,
+@@ -46,16 +48,17 @@ impl fmt::Display for Error {
+             Error::UnknownCommand(command) => write!(f, "unknown command `{command}`, see `sparebox help`"),
+             Error::UnknownOption(option) => write!(f, "unknown option `{option}`"),
+             Error::WrongArguments(command) => {
+                 write!(f, "wrong arguments for `{command}`, see `sparebox help`")
+             }
+             Error::InvalidName(name) => write!(f, "`{name}` is not a valid name"),
+             Error::InvalidQuantity(quantity) => write!(f, "`{quantity}` is not a valid quantity"),
+             Error::InvalidUnit(unit) => write!(f, "`{unit}` is not a valid unit"),
++            Error::SamePart(part) => write!(f, "cannot merge `{part}` into itself"),
+             Error::UnknownPart(part) => write!(f, "there is no part `{part}`"),
+             Error::UnitMismatch { part, unit, given } => {
+                 write!(f, "`{part}` is counted in {unit}, not in {given}")
+             }
+             Error::NotEnough { part, free, wanted } => {
+                 write!(f, "only {free} of `{part}` are free, not {wanted}")
+             }
+             Error::TooMuch(part) => write!(f, "that is more `{part}` than can be counted"),
+diff --git a/src/journal.rs b/src/journal.rs
+index 8ec366e..f63b7c9 100644
+--- a/src/journal.rs
++++ b/src/journal.rs
+@@ -5,16 +5,18 @@ use crate::name::Name;
+ 
+ /// One change to the stock, with everything needed to take it back.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum Entry {
+     Added { part: Name, quantity: u32, unit: String, created: bool },
+     Taken { part: Name, quantity: u32, unit: String },
+     Held { part: Name, quantity: u32, unit: String, job: Name },
+     Released { part: Name, quantity: u32, unit: String, job: Name },
++    /// `holds` is what each job had on hold of `part`; `into` may have holds of the same jobs.
++    Merged { part: Name, quantity: u32, unit: String, into: Name, holds: Vec<(Name, u32)> },
+ }
+ 
+ impl Entry {
+     /// The fields of the entry's line in the data file; `from_fields` reads them back.
+     pub fn to_fields(&self) -> Vec<String> {
+         match self {
+             Entry::Added { part, quantity, unit, created } => {
+                 let kind = if *created { "create" } else { "add" };
+@@ -24,16 +26,24 @@ impl Entry {
+                 vec!["take".to_string(), part.to_string(), quantity.to_string(), unit.clone()]
+             }
+             Entry::Held { part, quantity, unit, job } => {
+                 vec!["hold".to_string(), part.to_string(), quantity.to_string(), unit.clone(), job.to_string()]
+             }
+             Entry::Released { part, quantity, unit, job } => {
+                 vec!["release".to_string(), part.to_string(), quantity.to_string(), unit.clone(), job.to_string()]
+             }
++            Entry::Merged { part, quantity, unit, into, holds } => {
++                let mut fields =
++                    vec!["merge".to_string(), part.to_string(), quantity.to_string(), unit.clone(), into.to_string()];
++                for (job, held) in holds {
++                    fields.extend([job.to_string(), held.to_string()]);
++                }
++                fields
++            }
+         }
+     }
+ 
+     pub fn from_fields(fields: &[&str]) -> Result<Entry, Error> {
+         let corrupt = || Error::CorruptLine(fields.join("\t"));
+         let number = |text: &str| text.parse::<u32>().map_err(|_| corrupt());
+         let entry = match fields {
+             [kind @ ("create" | "add"), part, quantity, unit] => Entry::Added {
+@@ -54,16 +64,29 @@ impl Entry {
+                 job: Name::parse(job)?,
+             },
+             ["release", part, quantity, unit, job] => Entry::Released {
+                 part: Name::parse(part)?,
+                 quantity: number(quantity)?,
+                 unit: unit.to_string(),
+                 job: Name::parse(job)?,
+             },
++            ["merge", part, quantity, unit, into, holds @ ..] => Entry::Merged {
++                part: Name::parse(part)?,
++                quantity: number(quantity)?,
++                unit: unit.to_string(),
++                into: Name::parse(into)?,
++                holds: holds
++                    .chunks(2)
++                    .map(|hold| match hold {
++                        [job, held] => Ok((Name::parse(job)?, number(held)?)),
++                        _ => Err(corrupt()),
++                    })
++                    .collect::<Result<_, _>>()?,
++            },
+             _ => return Err(corrupt()),
+         };
+         Ok(entry)
+     }
+ }
+ 
+ impl fmt::Display for Entry {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+@@ -71,16 +94,19 @@ impl fmt::Display for Entry {
+             Entry::Added { part, quantity, unit, .. } => write!(f, "added {quantity} {unit} of {part}"),
+             Entry::Taken { part, quantity, unit } => write!(f, "took {quantity} {unit} of {part}"),
+             Entry::Held { part, quantity, unit, job } => {
+                 write!(f, "held {quantity} {unit} of {part} for {job}")
+             }
+             Entry::Released { part, quantity, unit, job } => {
+                 write!(f, "released {quantity} {unit} of {part} from {job}")
+             }
++            Entry::Merged { part, quantity, unit, into, .. } => {
++                write!(f, "merged {quantity} {unit} of {part} into {into}")
++            }
+         }
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
+@@ -91,25 +117,41 @@ mod tests {
+     #[test]
+     fn entries_survive_the_data_file() {
+         let (part, unit) = (name("chain"), "m".to_string());
+         let entries = [
+             Entry::Added { part: part.clone(), quantity: 3, unit: unit.clone(), created: true },
+             Entry::Added { part: part.clone(), quantity: 3, unit: unit.clone(), created: false },
+             Entry::Taken { part: part.clone(), quantity: 1, unit: unit.clone() },
+             Entry::Held { part: part.clone(), quantity: 2, unit: unit.clone(), job: name("job-4") },
+-            Entry::Released { part, quantity: 2, unit, job: name("job-4") },
++            Entry::Released { part: part.clone(), quantity: 2, unit: unit.clone(), job: name("job-4") },
++            Entry::Merged {
++                part: part.clone(),
++                quantity: 3,
++                unit: unit.clone(),
++                into: name("bike-chain"),
++                holds: vec![(name("job-4"), 2), (name("job-5"), 1)],
++            },
++            Entry::Merged { part, quantity: 3, unit, into: name("bike-chain"), holds: vec![] },
+         ];
+         for entry in entries {
+             let fields = entry.to_fields();
+             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+             assert_eq!(Entry::from_fields(&fields), Ok(entry));
+         }
+     }
+ 
+     #[test]
+     fn unknown_entries_are_reported() {
+         assert_eq!(
+             Entry::from_fields(&["paint", "frame"]),
+             Err(Error::CorruptLine("paint\tframe".to_string()))
+         );
+     }
++
++    #[test]
++    fn a_merge_with_half_a_hold_is_reported() {
++        assert_eq!(
++            Entry::from_fields(&["merge", "chain", "3", "m", "bike-chain", "job-4"]),
++            Err(Error::CorruptLine("merge\tchain\t3\tm\tbike-chain\tjob-4".to_string()))
++        );
++    }
+ }
+diff --git a/src/lib.rs b/src/lib.rs
+index ba9e8eb..051deae 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -35,16 +35,17 @@ fn execute(command: &Command, ledger: &mut Ledger) -> Result<String, Error> {
+         Command::List => return Ok(report::parts(&ledger.stock)),
+         Command::Holds => return Ok(report::holds(&ledger.stock)),
+         Command::History => return Ok(report::history(&ledger.journal)),
+         Command::Undo => return undo(ledger),
+         Command::Add { part, quantity, unit } => ledger.stock.add(part, *quantity, unit.as_deref())?,
+         Command::Take { part, quantity } => ledger.stock.take(part, *quantity)?,
+         Command::Hold { part, quantity, job } => ledger.stock.hold(part, *quantity, job)?,
+         Command::Release { part, job } => ledger.stock.release(part, job)?,
++        Command::Merge { part, into } => ledger.stock.merge(part, into)?,
+     };
+     Ok(record(ledger, entry))
+ }
+ 
+ fn record(ledger: &mut Ledger, entry: Entry) -> String {
+     let output = format!("{entry}\n");
+     ledger.journal.push(entry);
+     output
+diff --git a/src/stock.rs b/src/stock.rs
+index 7fc2ea6..1dcf4e2 100644
+--- a/src/stock.rs
++++ b/src/stock.rs
+@@ -60,28 +60,67 @@ impl Stock {
+         let unit = self.part(name)?.unit.clone();
+         let quantity = self
+             .holds
+             .remove(&(name.clone(), job.clone()))
+             .ok_or_else(|| Error::NoHold { part: name.to_string(), job: job.to_string() })?;
+         Ok(Entry::Released { part: name.clone(), quantity, unit, job: job.clone() })
+     }
+ 
++    /// Moves all stock and holds of a part into another one and removes the part.
++    pub fn merge(&mut self, name: &Name, into: &Name) -> Result<Entry, Error> {
++        if name == into {
++            return Err(Error::SamePart(name.to_string()));
++        }
++        let Part { quantity, unit } = self.part(name)?.clone();
++        let target = self.part_mut(into)?;
++        if target.unit != unit {
++            return Err(Error::UnitMismatch {
++                part: into.to_string(),
++                unit: target.unit.clone(),
++                given: unit,
++            });
++        }
++        target.quantity = target
++            .quantity
++            .checked_add(quantity)
++            .ok_or_else(|| Error::TooMuch(into.to_string()))?;
++        self.parts.remove(name);
++
++        let holds: Vec<(Name, u32)> = self
++            .holds
++            .iter()
++            .filter(|((part, _), _)| part == name)
++            .map(|((_, job), held)| (job.clone(), *held))
++            .collect();
++        for (job, held) in &holds {
++            self.move_hold(name, into, job, *held);
++        }
++        Ok(Entry::Merged { part: name.clone(), quantity, unit, into: into.clone(), holds })
++    }
++
+     /// Takes back the latest change, given its journal entry.
+     pub fn revert(&mut self, entry: &Entry) {
+         match entry {
+             Entry::Added { part, created: true, .. } => {
+                 self.parts.remove(part);
+             }
+             Entry::Added { part, quantity, created: false, .. } => self.change_quantity(part, |q| q - quantity),
+             Entry::Taken { part, quantity, .. } => self.change_quantity(part, |q| q + quantity),
+             Entry::Held { part, quantity, job, .. } => self.reduce_hold(part, job, *quantity),
+             Entry::Released { part, quantity, job, .. } => {
+                 self.holds.insert((part.clone(), job.clone()), *quantity);
+             }
++            Entry::Merged { part, quantity, unit, into, holds } => {
++                self.change_quantity(into, |q| q - quantity);
++                self.parts.insert(part.clone(), Part { quantity: *quantity, unit: unit.clone() });
++                for (job, held) in holds {
++                    self.move_hold(into, part, job, *held);
++                }
++            }
+         }
+     }
+ 
+     pub fn held(&self, name: &Name) -> u32 {
+         self.holds
+             .iter()
+             .filter(|((part, _), _)| part == name)
+             .map(|(_, quantity)| quantity)
+@@ -105,16 +144,21 @@ impl Stock {
+     }
+ 
+     fn change_quantity(&mut self, name: &Name, change: impl Fn(u32) -> u32) {
+         if let Some(part) = self.parts.get_mut(name) {
+             part.quantity = change(part.quantity);
+         }
+     }
+ 
++    fn move_hold(&mut self, from: &Name, to: &Name, job: &Name, quantity: u32) {
++        self.reduce_hold(from, job, quantity);
++        *self.holds.entry((to.clone(), job.clone())).or_insert(0) += quantity;
++    }
++
+     fn reduce_hold(&mut self, part: &Name, job: &Name, quantity: u32) {
+         let key = (part.clone(), job.clone());
+         if let Some(held) = self.holds.get_mut(&key) {
+             *held -= quantity;
+             if *held == 0 {
+                 self.holds.remove(&key);
+             }
+         }
+diff --git a/tests/commands.rs b/tests/commands.rs
+index f816f2e..ce2036e 100644
+--- a/tests/commands.rs
++++ b/tests/commands.rs
+@@ -65,36 +65,137 @@ fn unknown_parts_and_holds_are_reported() {
+     assert_eq!(workshop.try_run("take bell 1"), Err(Error::UnknownPart("bell".to_string())));
+     workshop.run("add bell 1");
+     assert_eq!(
+         workshop.try_run("release bell job-9"),
+         Err(Error::NoHold { part: "bell".to_string(), job: "job-9".to_string() })
+     );
+ }
+ 
++#[test]
++fn merging_counts_the_stock_together_and_removes_the_first_part() {
++    let workshop = Workshop::new();
++    workshop.run("add brakepads 5");
++    workshop.run("add brake-pad 12");
++    assert_eq!(workshop.run("merge BrakePads Brake_Pad"), "merged 5 pcs of brakepads into brake-pad\n");
++    assert_eq!(workshop.run("list"), "brake-pad               17 pcs\n");
++    assert_eq!(
++        workshop.run("history"),
++        "added 5 pcs of brakepads\nadded 12 pcs of brake-pad\nmerged 5 pcs of brakepads into brake-pad\n"
++    );
++}
++
++#[test]
++fn merging_keeps_what_jobs_have_on_hold() {
++    let workshop = Workshop::new();
++    workshop.run("add brakepads 5");
++    workshop.run("add brake-pad 12");
++    workshop.run("hold brakepads 2 job-1");
++    workshop.run("hold brakepads 1 job-2");
++    workshop.run("hold brake-pad 4 job-1");
++    workshop.run("hold brake-pad 3 job-3");
++    workshop.run("merge brakepads brake-pad");
++    assert_eq!(workshop.run("list"), "brake-pad               17 pcs  (10 held)\n");
++    assert_eq!(
++        workshop.run("holds"),
++        "brake-pad                6  job-1\nbrake-pad                1  job-2\nbrake-pad                3  job-3\n"
++    );
++}
++
++#[test]
++fn a_part_that_is_used_up_can_be_merged() {
++    let workshop = Workshop::new();
++    workshop.run("add brakepads 5");
++    workshop.run("take brakepads 5");
++    workshop.run("add brake-pad 12");
++    workshop.run("merge brakepads brake-pad");
++    assert_eq!(workshop.run("list"), "brake-pad               12 pcs\n");
++}
++
++/// Tries a merge that has to fail and checks that it left everything as it was.
++fn refused_merge(workshop: &Workshop, line: &str) -> Error {
++    let state = || (workshop.run("list"), workshop.run("holds"), workshop.run("history"));
++    let before = state();
++    let error = workshop.try_run(line).unwrap_err();
++    assert_eq!(state(), before);
++    error
++}
++
++#[test]
++fn parts_with_different_units_are_not_merged() {
++    let workshop = Workshop::new();
++    workshop.run("add chains 2");
++    workshop.run("add chain 5 m");
++    assert_eq!(
++        refused_merge(&workshop, "merge chains chain"),
++        Error::UnitMismatch {
++            part: "chain".to_string(),
++            unit: "m".to_string(),
++            given: "pcs".to_string()
++        }
++    );
++}
++
++#[test]
++fn only_parts_that_exist_are_merged() {
++    let workshop = Workshop::new();
++    workshop.run("add tube 10");
++    assert_eq!(refused_merge(&workshop, "merge bell tube"), Error::UnknownPart("bell".to_string()));
++    assert_eq!(refused_merge(&workshop, "merge tube bell"), Error::UnknownPart("bell".to_string()));
++}
++
++#[test]
++fn a_part_is_not_merged_into_itself() {
++    let workshop = Workshop::new();
++    workshop.run("add brake-pad 12");
++    let error = refused_merge(&workshop, "merge brake-pad Brake_Pad");
++    assert_eq!(error, Error::SamePart("brake-pad".to_string()));
++    assert_eq!(error.exit_code(), 2);
++}
++
++#[test]
++fn a_merge_that_cannot_be_counted_is_refused() {
++    let workshop = Workshop::new();
++    workshop.run("add balls 1");
++    workshop.run("add ball 4294967295");
++    assert_eq!(refused_merge(&workshop, "merge balls ball"), Error::TooMuch("ball".to_string()));
++}
++
++#[test]
++fn a_dry_run_of_a_merge_changes_nothing() {
++    let workshop = Workshop::new();
++    workshop.run("add brakepads 5");
++    workshop.run("add brake-pad 12");
++    assert_eq!(
++        workshop.run("--dry-run merge brakepads brake-pad"),
++        "dry run: merged 5 pcs of brakepads into brake-pad\n"
++    );
++    assert_eq!(workshop.run("list"), "brake-pad               12 pcs\nbrakepads                5 pcs\n");
++}
++
+ #[test]
+ fn a_dry_run_changes_nothing() {
+     let workshop = Workshop::new();
+     workshop.run("add tube 10");
+     assert_eq!(workshop.run("--dry-run take tube 4"), "dry run: took 4 pcs of tube\n");
+     assert_eq!(workshop.run("--dry-run undo"), "dry run: undone: added 10 pcs of tube\n");
+     assert_eq!(workshop.run("list"), "tube                    10 pcs\n");
+     assert_eq!(workshop.run("history"), "added 10 pcs of tube\n");
+ }
+ 
+ #[test]
+ fn mistyped_commands_exit_with_2_and_impossible_ones_with_1() {
+     let workshop = Workshop::new();
+-    for line in ["paint frame", "add tube", "add tube 0", "list all", "--force list", "add a/b 1"] {
++    for line in ["paint frame", "add tube", "add tube 0", "merge tube", "list all", "--force list", "add a/b 1"] {
+         assert_eq!(workshop.try_run(line).unwrap_err().exit_code(), 2, "{line}");
+     }
+     for line in ["take tube 1", "undo"] {
+         assert_eq!(workshop.try_run(line).unwrap_err().exit_code(), 1, "{line}");
+     }
+ }
+ 
+ #[test]
+ fn help_lists_every_command() {
+     let help = Workshop::new().run("help");
+-    for command in ["add", "take", "hold", "release", "list", "holds", "history", "undo", "help"] {
++    for command in ["add", "take", "hold", "release", "merge", "list", "holds", "history", "undo", "help"] {
+         assert!(help.contains(&format!("\n  {command} ")), "help does not list {command}");
+     }
+ }
+diff --git a/tests/undo.rs b/tests/undo.rs
+index cad6f5a..b2df765 100644
+--- a/tests/undo.rs
++++ b/tests/undo.rs
+@@ -20,16 +20,37 @@ fn undo_goes_back_step_by_step() {
+     }
+     while let Some(state) = states.pop() {
+         workshop.run("undo");
+         assert_eq!((workshop.run("list"), workshop.run("holds")), state);
+     }
+     assert_eq!(workshop.try_run("undo"), Err(Error::NothingToUndo));
+ }
+ 
++#[test]
++fn undoing_a_merge_separates_stock_and_holds_again() {
++    let workshop = Workshop::new();
++    for line in [
++        "add brakepads 5",
++        "add brake-pad 12",
++        "hold brakepads 2 job-1",
++        "hold brakepads 1 job-2",
++        "hold brake-pad 4 job-1",
++        "hold brake-pad 3 job-3",
++    ] {
++        workshop.run(line);
++    }
++    let before = (workshop.run("list"), workshop.run("holds"));
++    workshop.run("merge brakepads brake-pad");
++    workshop.run("release brake-pad job-1");
++    workshop.run("undo");
++    assert_eq!(workshop.run("undo"), "undone: merged 5 pcs of brakepads into brake-pad\n");
++    assert_eq!((workshop.run("list"), workshop.run("holds")), before);
++}
++
+ #[test]
+ fn history_shows_what_was_not_undone() {
+     let workshop = Workshop::new();
+     workshop.run("add tube 10");
+     workshop.run("hold tube 4 job-1");
+     workshop.run("take tube 1");
+     assert_eq!(workshop.run("undo"), "undone: took 1 pcs of tube\n");
+     assert_eq!(

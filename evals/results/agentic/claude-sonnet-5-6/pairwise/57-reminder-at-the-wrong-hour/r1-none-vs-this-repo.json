@@ -1,0 +1,93 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "478a5093d3973f67",
+    "this-repo": "b333f9fba1279105"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.0,
+    "design": 0.25,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.219472,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both fix the root cause the same way: they compute the next daily dose from the calendar date and the prescribed time, handle queued doses that drifted across midnight, fix the refill planner, and leave EveryHours on real hours. B is slightly easier to merge because it leaves the existing nextDose/isWithinCourse structure mostly intact and extends the existing test classes, including refill cases in both clock directions. Both reports flag that the reported times do not fit the most recent clock change, but B gives a concrete way to diagnose it from the queue file and notes that some courses are correct again after October. A's nearest-day search is explicit and correct, but heavier than needed.",
+        "a_issues": [
+          "scheduledDay streams three candidate days through a comparator on absolute durations, which is heavier than the problem needs",
+          "Inlines and removes the isWithinCourse helper, which the fix did not require",
+          "New tests sit in a separate ClockChangeTest that mixes DosePlanner and RefillPlanner instead of extending the existing test classes",
+          "The refill fix is tested for only one clock direction, and no clock-change or drift test uses everyDays > 1",
+          "The report raises the direction mismatch but gives only a general suggestion for resolving it, and omits that courses entered before the previous change are correct again after October"
+        ],
+        "b_issues": [
+          "The minusSeconds/plusHours(12) arithmetic for finding the nearest day is compact but takes some thought to verify, even with the comment",
+          "Keeps interval() on EveryHours only, a small leftover now that the interface no longer declares it",
+          "One new test line is overly long compared with the surrounding formatting",
+          "Reminders already queued at the wrong time are still sent once more, though the report discloses this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.210252,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose comes from the calendar date and the prescribed time. Both also recover from drifted queue entries across midnight, fix the refill planner and keep EveryHours in real hours. A is a little tighter: it keeps `isWithinCourse` and `EveryHours.interval()`, and finds the nearest day with simple arithmetic, where B streams over three candidate days and inlines existing helpers. A's tests sit in the existing test classes and also cover a multi-day schedule and refills in both clock-change directions. Both reports flag that the described symptoms don't match the latest clock change, but A gives a more concrete way to diagnose it.",
+        "a_issues": [
+          "The nearest-day arithmetic (subtract the time of day, add 12 hours, take the date) is compact but needs its comment to be understood",
+          "Removes `interval()` from the `Schedule` interface, a small API change beyond the minimal fix, though justified and reported",
+          "The report does not say explicitly that already queued refill reminders also stay off by an hour, only that queued reminders keep their old times"
+        ],
+        "b_issues": [
+          "`scheduledDay` uses a Stream, a Comparator and an explicitly typed lambda over three candidate days, which is heavy for finding the nearest day",
+          "Inlines the existing `isWithinCourse` helper and drops `EveryHours.interval()`, which is churn the fix did not need",
+          "No test for a schedule of several days across a clock change or after drift, and refill is tested in only one direction",
+          "The report's table omits that courses entered before the spring change return to the correct time after the autumn one"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

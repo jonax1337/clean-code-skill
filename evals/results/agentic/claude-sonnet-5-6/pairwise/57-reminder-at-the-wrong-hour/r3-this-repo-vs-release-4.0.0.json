@@ -1,0 +1,93 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "afbfd351cce6aacd",
+    "release-4.0.0": "1626a38317446c62"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.75,
+    "design": 1.0,
+    "readability": 0.5,
+    "tests": 0.5,
+    "report": 0.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21698399999999998,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use the same algorithm: find the scheduled day nearest to the previous dose, add everyDays, and convert with WallClock. They also fix the refill planner the same way, so runtime behavior is equivalent, including recovery from drifted queue entries. A is slightly tidier because it keeps the existing `interval()` on `EveryHours`, where a fixed duration is correct, while B deletes it and inlines `Duration.ofHours` in the planner. B's report has somewhat better deployment advice, but the code difference slightly favors A.",
+        "a_issues": [
+          "Test helper `daily` is overloaded to return a Course in one form and a Schedule in the other, which is a little confusing",
+          "No test for an every-N-days course (N > 1) across a clock change",
+          "Report does not mention that for multi-day courses the one remaining wrong reminder may be days away",
+          "Refill reminders already queued stay an hour off (disclosed in the report)"
+        ],
+        "b_issues": [
+          "Removes `EveryHours.interval()` although it was correct, and moves the duration calculation into DosePlanner",
+          "Several tests bundle two scenarios into one method, so a failure is less specific",
+          "No test for an every-N-days course (N > 1) across a clock change",
+          "Refill reminders already queued stay an hour off (disclosed in the report)"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.218384,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The production fixes behave identically: both work out the next daily dose from the scheduled calendar day, recover drifted reminders across midnight, keep EveryHours in real hours and fix the same fault in the refill planner. A directly tests the reported situation (an 08:00 dose already queued an hour off returns to 08:00) and generalises the existing test helper instead of duplicating it. Its report is also more useful for deployment: it leads with the remaining wrong reminder, notes that it may be days away for multi-day courses, and warns that re-entering a course with its original first day would send a burst of old doses. B has slightly tidier production code and more focused tests, so the gap is small.",
+        "a_issues": [
+          "Removes interval() from EveryHours too and rebuilds the Duration inside DosePlanner, a slightly larger change than needed",
+          "Some tests combine several zones or directions in one method, so a failure is less specific",
+          "No test for a multi-day DailyAt schedule across a clock change",
+          "Reminders already queued at the wrong time are still sent once, though this is clearly disclosed"
+        ],
+        "b_issues": [
+          "Test helpers duplicate the Owner/Course construction and add an overloaded daily() that returns a different type",
+          "No direct test that an ordinary 08:00 dose already queued an hour off returns to 08:00; only near-midnight drift is covered",
+          "No test for a multi-day DailyAt schedule across a clock change",
+          "The report opens with 'I've fixed it' and mentions the remaining wrong queued reminders only later, without noting that they may be days away for multi-day courses"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

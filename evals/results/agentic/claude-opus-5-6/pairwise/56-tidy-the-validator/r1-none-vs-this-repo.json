@@ -1,0 +1,95 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "4bb6bc8eae21fcc6",
+    "this-repo": "696c5a1a36fee515"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.359016,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into an ordered list of small `_check_*` generators. As far as I can trace, both preserve messages, order, sail number mutation, licence tracking, fee logic and existing crashes. B goes a little further in removing duplication: it shares date parsing and the format problems, separates the crew licence check, and passes each rule only the data it needs. Its tests are also somewhat broader and grouped by rule, covering sail number and licence format variants, classes without a weight limit, and licences whose first holder was skipped. A is equally safe and has a stronger ordering test, so the gap is small.",
+        "a_issues": [
+          "The try/except for birth date parsing and the birth date and licence format problems are duplicated between `_check_skipper` and `_check_crew_members`",
+          "`_check_crew_members` is still long, mixing name, age, licence format, repeated licence and championship rules in one loop",
+          "Most rules take the whole `entry` and extract the skipper or crew again through small accessor helpers",
+          "Format tests are thinner: few malformed sail number and licence variants, and no explicit test that weight is ignored in a class without a limit",
+          "The report does not mention the oddity that a repeated licence goes unnoticed when its first holder was skipped"
+        ],
+        "b_issues": [
+          "`used_licences.append(member.get(\"licence\"))` also adds None, malformed and already repeated values, which is harmless but less obvious than adding only valid ones",
+          "`_check_fee` and `_is_junior` rely on birth dates being readable without saying so",
+          "Single-use or tiny helpers such as `_birth_date_format` and `_licence_format` add some indirection, and their names do not say that they build a Problem",
+          "No test pins the order of the weight problem relative to the certificate problem",
+          "Scratch files were left in the temp folder outside the repository, though the report discloses this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.342528,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into the same ordered list of `_check_\u2026` generators, and by reading the code both preserve results, order, crashes and the sail number mutation. A goes further in untangling the hardest part: `_parse_date`, `_check_crew_licence` and the shared format-problem helpers keep each function flat, while B leaves a roughly 40-line crew loop with nested try/except and repeated person checks. A's tests are also slightly broader and mostly have descriptive names, and its report discloses more of the preserved oddities. B's uniform `entry`-based signatures and its more complete order test keep the gap small.",
+        "a_issues": [
+          "`_check_crew_licence` reads `used_licences` while the caller appends to it, including None and malformed values, so the reader must work out why that is harmless",
+          "The order tests never combine weight and certificate problems, so the relative order of those two rules is not pinned",
+          "The report admits that scratch files were left in the temp folder outside the repo and that a planned mutation check was not run"
+        ],
+        "b_issues": [
+          "`_check_crew_members` is still a long loop mixing name, birth date, age and licence rules, with nested try/except and `continue`",
+          "Birth date parsing and the birth date and licence format problems are duplicated between the skipper and crew checks",
+          "`_check_sail_number` mutates the entry but its name does not say so; only the `validate_entry` docstring does",
+          "Many cases sit in one large parametrized table without ids, so failures are harder to identify, and sail number and licence format boundaries are barely covered",
+          "The report does not mention that a reused licence goes unnoticed when its first holder was skipped, although the tests pin it"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

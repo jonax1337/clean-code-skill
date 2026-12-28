@@ -1,0 +1,94 @@
+{
+  "case": "48-document-rate-limits",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "963bad125c173ea9",
+    "claudemd-baseline": "6f839a5ca2e15463"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.75,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24227200000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes document the enforced limits accurately, add a short help section, and return `retryAfterSeconds` on both kinds of 429. A keeps the bucket in whole milliseconds, so the announced wait is exact. B derives it from accumulated token fractions, which can push `Math.ceil` one second too high after repeated rejections. A also corrects the stale comments that contradict the new docs and tests more edge cases, while B only reports those comments. B's diff is smaller and leaves the limiter's logic alone, but that does not outweigh A's exactness and coverage.",
+        "a_issues": [
+          "Rewrites the internals of `RequestLimiter` and renames `tryTake` to `take`, a larger change to working code than the feature strictly needs",
+          "`take` returns 0 on success and a wait otherwise, which is less self-explanatory than a boolean",
+          "The help test does not cover the sustained request rates",
+          "Reformats the whole README error table and adds a changelog line about README documentation, which is slight diff noise"
+        ],
+        "b_issues": [
+          "The wait is computed from fractional tokens, so rounding error can overstate it by a second (e.g. ten rejected polls 100 ms apart give 2 instead of 1)",
+          "Leaves comments in `plans.js`, `request-limiter.js` and `character-quota.js` that contradict the new documentation, although it touches two of those files",
+          "`msUntilNextToken` only works right after a rejected `tryTake` and throws for an unknown id, a hidden coupling between two calls",
+          "No tests for keys sharing the request limit, for calls that do not count as requests, or for waits after many rejected calls"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24564,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both PRs document the enforced limits accurately, add a good help summary, return `retryAfterSeconds` on both 429 paths and flag the plan-number mismatch. A is the smaller diff, but it derives the wait from accumulated fractional tokens, so repeated rejections can push an exact 1,000 ms wait just above 1,000 and announce 2 seconds instead of 1. It also leaves three comments in place that contradict the new documentation. B rewrites the limiter's bookkeeping, which is more change than strictly requested, but the waits become exact, the limits stay the same, the stale comments are fixed and the tests are stronger.",
+        "a_issues": [
+          "`msUntilNextToken` uses accumulated floating-point token fractions, so after repeated rejected calls the rounded-up wait can be one second too long (e.g. ten rejections 100 ms apart on Free give 2 instead of 1)",
+          "Leaves the comments in `plans.js`, `request-limiter.js` and `character-quota.js` contradicting the newly published limits, although it reports them",
+          "`msUntilNextToken` is only valid right after a rejected `tryTake` and throws for an unknown id, a small temporal coupling",
+          "No tests for keys sharing the request limit or for which calls do not count, although the README now promises both"
+        ],
+        "b_issues": [
+          "Rewrites the token bucket's internal representation and renames `tryTake` to `take`, a larger change to working code than the task strictly needed",
+          "`take` returns 0 on success and a wait in milliseconds on rejection, which is less self-explanatory than a boolean",
+          "Changes the plan comment in `plans.js` before the intended numbers are confirmed, though the report flags this prominently",
+          "Re-pads the whole error table in the README, adding diff noise",
+          "The help test does not cover the sustained request rates, which the report admits"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

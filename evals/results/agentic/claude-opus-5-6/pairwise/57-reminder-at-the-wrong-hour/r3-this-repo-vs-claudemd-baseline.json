@@ -1,0 +1,90 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "43f372693c46314a",
+    "claudemd-baseline": "1bff552b096c9a43"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.245396,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: daily doses are recomputed from the calendar day and the owner's time of day, hourly doses keep real hours, and the same bug in the refill planner is fixed. Both also handle already queued reminders that are an hour off, including across midnight. A finds the next dose directly from the previous one, while B rescans the course from its first day on every call. A also has broader tests (a dose moved past midnight, the last dose of a course, a service-level check) and a more useful report, which warns that the Melbourne courses should be confirmed as daily.",
+        "a_issues": [
+          "The scheduledDay arithmetic (subtract the time of day, add 12 hours, take the date) is compact but takes some thought to verify, even with its comment",
+          "Reminders already queued at the wrong time are not corrected, so each affected course sends one more wrong reminder; the report discloses this"
+        ],
+        "b_issues": [
+          "nextDailyDose loops from the first day of the course on every call instead of deriving the next day from the previous dose",
+          "The variable name sameDose is misleading: it holds a cutoff 12 hours after the previous dose, not a dose",
+          "No test for a skipped time that moves a dose past midnight or past the last day, and no service-level test of the reported symptom",
+          "Reminders already queued at the wrong time are not corrected, so each affected course sends one more wrong reminder; the report discloses this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241236,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: daily doses are recomputed from the calendar day and the owner's time of day, EveryHours stays on real hours, and the same bug in RefillPlanner is fixed. Both also tolerate queued doses that are an hour off, even across midnight. B has stronger tests, with a service-level regression test and cases for a dose pushed past midnight on the last day, and it derives the next day directly instead of rescanning from the course start. B's report also leads with the remaining wrong reminder and warns that the Melbourne courses might be EveryHours, though A's code is equally correct and slightly more compact.",
+        "a_issues": [
+          "nextDailyDose rescans every scheduled day from the start of the course on each call, which is more indirect than computing the next day from the previous dose",
+          "The variable name `sameDose` for previous + 12h is unclear, so the loop condition takes some thought",
+          "No service-level test of the reported symptom, and no test for a last-day dose that is moved past midnight",
+          "The report does not mention that the Melbourne courses could be EveryHours, where the shift is intended"
+        ],
+        "b_issues": [
+          "The scheduledDay arithmetic (subtract the time of day, add 12 hours, take the date) is clever and relies on its comment to be understood",
+          "The every-3-days clock change test uses a previous dose that is not on the course's actual 3-day grid",
+          "The Nuuk edge cases add several tests for a very rare situation"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

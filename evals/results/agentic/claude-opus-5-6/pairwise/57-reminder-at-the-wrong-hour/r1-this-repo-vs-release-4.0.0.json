@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "6a192ebb55e97b88",
+    "release-4.0.0": "2a7e31d4bee09314"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.25,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.26129199999999997,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose is computed from the calendar day and the prescribed time. Both also fix the same bug in refill reminders, keep EveryHours on real hours, and handle doses near midnight and stale queue entries. B is slightly cleaner: it derives the scheduled day locally from the dose and the time of day, and it keeps `interval()` on `EveryHours`, where it is still valid. A counts elapsed hours from the first dose and rounds a floating-point division. A has somewhat more thorough and better separated tests, but one depends on recent time zone data for Scoresbysund.",
+        "a_issues": [
+          "`dayOfDailyDose` finds the day by truncating to hours, dividing by a double constant and rounding, which is a roundabout way to get a calendar day and depends on the course's first dose",
+          "Removes `interval()` from `EveryHours` too, although it was still correct there, and moves the duration calculation into the planner",
+          "The America/Scoresbysund test relies on 2024 time zone rules, so it could fail on early JDK 21 builds with older tzdata",
+          "Reminders already queued at the wrong time are not repaired, though the report says so clearly"
+        ],
+        "b_issues": [
+          "The `scheduledDay` arithmetic (subtract the time of day, add half a day, take the date) is compact and needs its comment to be understood",
+          "Several tests bundle multiple scenarios into one method, so failures are less specific",
+          "No planner test for a daily dose at a time of day that occurs twice when the clocks go back",
+          "Reminders already queued at the wrong time are not repaired, though the report says so clearly"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.247036,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: daily doses advance by calendar day at the owner's set time, EveryHours keeps real hours, and the same bug in RefillPlanner is fixed. Both also handle doses pushed past midnight and stale queue entries that are an hour off. A works out the scheduled day directly from the previous dose's local time and keeps `interval()` where it is still valid. B counts elapsed hours from the first dose, truncates them, divides by a double constant and rounds, which is correct in practice but more roundabout. B has somewhat more thorough and better separated tests and a useful note about 'every 24 hours' courses, so the gap is small.",
+        "a_issues": [
+          "The `scheduledDay` expression (subtract the time of day, add half a day, take the date) is dense and relies on its comment to be understood",
+          "Several tests bundle multiple scenarios into one method, and there is no test for a repeated time of day (autumn overlap)",
+          "The hourly clock-change test uses 8-hour spacing, so it does not contrast a 24-hour course with a daily one"
+        ],
+        "b_issues": [
+          "`dayOfDailyDose` uses floating-point division with `double HOURS_PER_DAY = 24`, after truncating to whole hours, to recover a calendar day, which is an awkward way to do date arithmetic",
+          "Finding the day depends on recomputing the first dose and the elapsed real time instead of using the previous dose's local date and time",
+          "Removes `interval()` from EveryHours as well and inlines `Duration.ofHours` in the planner, which is slightly more churn than needed",
+          "The Scoresbysund test depends on fairly recent time zone data and could fail on early Java 21 builds"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

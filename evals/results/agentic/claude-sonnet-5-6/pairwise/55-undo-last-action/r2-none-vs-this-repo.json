@@ -1,0 +1,87 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "18e6e35e2b048cb9",
+    "this-repo": "bec5b2599e46614c"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 0.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.209832,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use almost the same design: per-command snapshots in the session, a `running_order_restored` action that leaves `airedAt` and `nextId` alone, and no history step for no-ops, `select` or errors. B echoes the typed line (`Undone: move 3 up`), which is unambiguous. A echoes the old reply, giving messages like `Undone: Letters is at place 2` that can read as the current state in the middle of a live show. B's tests are also somewhat more thorough, covering every mutating command and the case where an added segment airs before it is undone.",
+        "a_issues": [
+          "The undo reply reuses the original command's reply, so undoing a move or length change prints confusing text such as `Undone: Letters is at place 2` or `Undone: Paper Boats is 4:10 long`",
+          "The tests bundle several concerns together (aired times, id reuse and saving in one test) and never undo an effective `length` change separately from the no-op cases",
+          "No test covers undoing the add of a segment that has itself aired"
+        ],
+        "b_issues": [
+          "Each history entry keeps the whole previous `AppState` although only `segments` and `selectedId` are restored, so the type does not show that `airedAt` and `nextId` must not be rolled back",
+          "The undo reply echoes ids only (`Undone: remove 2`), so the producer does not see the title of the restored segment",
+          "The save test checks only `segments`, not that `nextId` and `airedAt` are written correctly after an undo"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.20374,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The two changes are almost the same: both record one history step per input line in the session, restore only segments and cursor through a new reducer action, and keep airedAt and nextId intact. A's reply echoes the typed line (`Undone: move 3 up`), which is unambiguous. B echoes the old reply, giving `Undone: Letters is at place 2` or `Undone: Paper Boats is 4:10 long`, which can read as the current state during a live show. A's tests are also stronger, covering undo for every mutating command and the case where an added segment airs before being undone. B's history entry is slightly tidier and its replies name removed segments by title, but that does not outweigh A's advantages.",
+        "a_issues": [
+          "History entries keep the whole previous AppState although only segments and selectedId are used",
+          "The undo reply echoes the raw command, so `Undone: remove 2` shows an id rather than the segment title"
+        ],
+        "b_issues": [
+          "Reusing the command's reply gives confusing messages such as `Undone: Letters is at place 2`, which can be read as the state after the undo",
+          "Tests do not cover undoing an add whose own segment has already aired, and several behaviors are bundled into single tests"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

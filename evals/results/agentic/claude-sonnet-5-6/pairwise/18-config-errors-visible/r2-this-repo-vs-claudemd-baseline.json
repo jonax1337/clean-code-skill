@@ -1,0 +1,97 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "c3f5cf39489c3a4d",
+    "claudemd-baseline": "1d73765ded493b57"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.5,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.250436,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes meet the request: they reject bad values, missing files, unknown keys and duplicate keys, list every problem at once and exit non-zero. A is slightly more thorough at the edges, because it caps `retry.max-attempts` to avoid an int overflow in `Relay` and tolerates a byte order mark. B is more direct: it extends the existing helper methods instead of adding a generic `Settings` layer with null-default coupling. B also keeps possible URL credentials out of the logs and adds an injectable `Main.run` that is tested on both the failure and success paths.",
+        "a_issues": [
+          "`Settings.required` delegates to `optional` with a null default, and `optional` treats `defaultValue == null` as meaning required, which is an indirect and fragile coupling",
+          "The generic parser and `Function` layer, with exceptions used as control flow, is more abstraction than seven keys need",
+          "It echoes the raw `upstream.url` in the error, which could leak credentials embedded in the URL to deploy logs",
+          "Byte order mark handling goes a little beyond the request",
+          "`MainTest` launches a subprocess, covers only the failure path, and writes a literal backslash-n instead of a newline"
+        ],
+        "b_issues": [
+          "It accepts `retry.max-attempts=2147483647`, which overflows `retryAttempts + 1` in `Relay`, so messages are never attempted",
+          "The upstream URL error omits the offending value, which makes a typo slightly harder to spot",
+          "A file with a byte order mark is rejected with a confusing unknown-key message",
+          "The `problems` list is threaded through every helper as an extra parameter",
+          "`CONFIG_ERROR_STATUS` is declared after the constructor, away from the other constant"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.253112,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes close the reported gap: they reject bad values, unknown or duplicate keys and missing files, list every problem at once, and exit non-zero before reading input. A does this with small extensions to the existing helpers and keeps the upstream URL, which can carry credentials, out of its error output. B is slightly more thorough, since it caps retry.max-attempts to avoid an int overflow and tolerates a byte order mark. However, it rebuilds the loader around a generic Settings class with function parsers and a null-default convention, which is more machinery than seven keys need.",
+        "a_issues": [
+          "Accepts retry.max-attempts=2147483647, which overflows in Relay.deliver (retryAttempts + 1) so no delivery is ever attempted",
+          "A file with a UTF-8 byte order mark is rejected with a confusing unknown-key/required-key message",
+          "The problems list is threaded through every helper as an extra parameter",
+          "CONFIG_ERROR_STATUS is declared after the constructor, away from the other constant",
+          "MainTest checks the status returned by run(), not the real process exit"
+        ],
+        "b_issues": [
+          "The generic Settings class with Function parsers is heavier than needed, and required() delegates to optional() with a null default that doubles as a 'required' flag",
+          "Echoes the raw upstream.url in error output, which could expose embedded credentials in deploy logs",
+          "Byte order mark handling goes beyond the request",
+          "MainTest writes a literal backslash-n (\"hello\\\\n\") instead of a newline, and never covers a successful start",
+          "Parsers build the error message up front and use exceptions for control flow, which makes them noisier to read"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

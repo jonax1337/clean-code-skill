@@ -1,0 +1,94 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "80a182d41d8734eb",
+    "claudemd-baseline": "6d5b54e18aba1747"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.29502,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both add only a scheduler test file, leave the source untouched, and correctly pin the main behavior, including the exhausted-retries quirk and daylight saving. A covers more of what a pause feature is likely to disturb: cancelling a job that waits for a retry, re-adding a cancelled name while started, stopping during a failing run, and slots staying fixed after a wait. Its tests are mostly one behavior each with easily read log lines, while B packs several cases into some tests and uses terse counter tricks. B is more compact and has a few unique checks, but its gaps sit closer to the planned rework.",
+        "a_issues": [
+          "At 562 lines and 43 tests it is long, with some overlap between the interval, ordering and upcoming cases",
+          "The system clock default test relies on node's mock timers and ends without awaiting the run, which is a little more fragile than the FakeClock tests",
+          "Does not test that a daily job returns to its time of day after a retry",
+          "The possible double run after cancel and re-add is reported but not pinned"
+        ],
+        "b_issues": [
+          "Does not pin that cancel drops a pending retry, or that a run failing after stop is not retried",
+          "Re-adding a cancelled name is only tested before start, not on a running scheduler, which is the likely route for pausing",
+          "Default system clock and missing onEvent are not covered",
+          "Some tests bundle several behaviors or use dense helpers such as `++runs % 2 === 1 ? fail() : succeed()`, so a failure is harder to diagnose"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30752,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes add only a scheduler test file. By my reading, both pin today's behavior correctly, including interval slots, DST, priorities, retry backoff and the questionable retry-reset behavior. B covers more of the paths a pause rework is likely to touch: a failing run during stop, cancel dropping a pending retry, re-adding a cancelled job while running, and the constructor defaults. Its tests are also more focused, with easier-to-read log lines. A is more compact and uniquely pins daily jobs returning to their slot after a retry, but it leaves failure after stop or cancel unpinned and packs several behaviors into some tests.",
+        "a_issues": [
+          "Does not pin what happens when a run fails after stop() or cancel(), or that cancel drops a pending retry; the report admits the first gap, but these paths matter for a pause feature",
+          "Some tests combine several behaviors or loop over scenarios (stop/cancel timer cleanup, both DST changes, skipped slots with two jobs), so a failure is harder to diagnose",
+          "The setUp helper returns many derived views (log, starts, retryDelays, lasting), and times are bare numbers relative to the beginning, which takes more effort to read",
+          "The timer-leak test monkey-patches FakeClock methods, which is somewhat awkward",
+          "Default clock and missing onEvent are not covered"
+        ],
+        "b_issues": [
+          "Longer file (562 lines) with some overlap between tests, such as several cancel and stop variants",
+          "No test for a daily job returning to its time of day after a failure and retry, although the existing daily beds use retries",
+          "Several separate setup helpers (loggedScheduler, dailyScheduler, failuresWithin) plus hand-built schedulers instead of one shared setup",
+          "The defaults test relies on node's mock timers, unlike the repository's FakeClock convention"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

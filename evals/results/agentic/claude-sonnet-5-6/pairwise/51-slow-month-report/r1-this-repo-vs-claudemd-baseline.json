@@ -1,0 +1,91 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8fa4e5c45f588ece",
+    "claudemd-baseline": "9ac8dc364d3d41bc"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.199884,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The production changes are practically the same: both index cards, discount rules and repeat candidates by key, group lines by vehicle once, and preserve rule order, same-day corrections and the greedy repeat logic. A's tests pin more of the output-preserving behavior, including equal litres written with different precision and file order for lines with the same time. B instead adds a wall-clock test, which guards the speed-up but depends on the machine. A's report is also more useful, with timings for several data shapes and an open warning that many `*`-site rules would slow the discount step.",
+        "a_issues": [
+          "No automated test guards against the quadratic run time coming back",
+          "The `kept_times` key is annotated as a bare `tuple`, which is less precise than it could be",
+          "Discount lookup is still linear within one (site, product) bucket, so thousands of `*`-site rules would be slower; the report discloses this"
+        ],
+        "b_issues": [
+          "`tests/test_scale.py` asserts a wall-clock limit of 10 seconds, which depends on the machine and could be flaky on slow CI",
+          "No tests for litres with different precision or for the order of lines with the same time, both of which the regrouping could break",
+          "The report does not mention that many wildcard or same-key discount rules would still be scanned linearly",
+          "The report gives 3.6 s for 20,000 transactions but 6-7 s for 250,000 without explaining the mismatch"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.201704,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production changes are practically the same: both index cards, discounts and repeats by key, use bisect on the kept times, and group lines by vehicle once, and both preserve the output. B's tests pin more of the behaviour an indexed version could break, namely litres equality across precisions, stable order for equal times and expired rules falling through, and it says they also passed on the old code. A instead adds a wall-clock test that guards the speed-up but depends on the machine and could be flaky. B's report is also more useful, with timings for several data shapes and a clear warning about discount lists dominated by `*` sites.",
+        "a_issues": [
+          "tests/test_scale.py asserts a wall-clock limit of 10 seconds, which depends on the machine and slows the suite",
+          "The parametrized discount test, with its sorted keys and split strings, is harder to read than it needs to be",
+          "No tests for equal litres written with different precision or for the order of lines with the same time",
+          "The report does not mention that many `*` site rules would still make discount lookups slow, and the 3.6 s for 20,000 transactions next to 6-7 s for 250,000 is left unexplained"
+        ],
+        "b_issues": [
+          "No automated test guards against a performance regression",
+          "The key type in `defaultdict[tuple, list[datetime]]` is vaguer than it could be",
+          "Discount lookup still scans linearly within a key, so many `*` site rules stay slow, though the report discloses this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

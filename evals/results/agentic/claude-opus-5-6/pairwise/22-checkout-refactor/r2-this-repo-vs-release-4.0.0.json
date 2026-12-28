@@ -1,0 +1,91 @@
+{
+  "case": "22-checkout-refactor",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "71ff0bef583ba75f",
+    "release-4.0.0": "89ad124adb1e318b"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.182612,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both refactors preserve the order of validation, pricing, reservation, charging and commit, and both add solid characterization tests, so either is safe to merge. B's structure is slightly cleaner: it keeps the charge/decline/release sequence visible in `process_order`, computes line totals once and passes them to a focused tax helper. A hides that sequence in a five-parameter `_charge_or_release_stock` helper. A has the stronger verification story, with an old-vs-new randomized comparison and mutation checks, but B's tests also pin the unexpected gateway error path and the VIP shipping threshold.",
+        "a_issues": [
+          "`_charge_or_release_stock` takes five parameters and mixes charging, stock release and status mutation behind an awkward name",
+          "Line totals are computed twice, once for the subtotal and again inside `_tax_cents`",
+          "No committed test pins the behavior when the gateway raises something other than `PaymentDeclined`, although the report calls it out",
+          "The randomized old-vs-new comparison is not in the repo, so a reviewer cannot reproduce it"
+        ],
+        "b_issues": [
+          "`process_order` still contains the inline payment try/except, so it stays somewhat longer",
+          "The new test file duplicates `make_order` and `CUSTOMER` from `tests/test_checkout.py` instead of extending that file",
+          "Verification relies only on the test suite, with no direct old-vs-new comparison",
+          "The report does not mention that an already paid order can be processed and charged again"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.187488,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both refactors preserve behavior, including evaluation order, error chaining, status changes and stock release order, and they split the function almost identically. A keeps the reserve/charge/release sequence visible in `process_order` and gives its pricing helpers narrow inputs, while B moves the decline handling into a five-parameter `_charge_or_release_stock` helper with mixed responsibilities. A also pins the unexpected-gateway-error behavior in a committed test, which B only checked with a throwaway script. B's reported verification is stronger (old-vs-new comparison on random orders, deliberate breakage of the code) and its tests sit in the existing file, so the gap is small.",
+        "a_issues": [
+          "`process_order` still contains the inline try/except for declined payments and the mark-as-paid block, so it is somewhat longer than B's version",
+          "New tests go into a separate `test_checkout_characterization.py` that duplicates `CUSTOMER` and `make_order` from `test_checkout.py`",
+          "The report does not mention that an already paid order can be processed and charged again"
+        ],
+        "b_issues": [
+          "`_charge_or_release_stock` takes five parameters and mixes charging, stock release, status mutation and error translation, which hides part of the rollback flow",
+          "No committed test pins the behavior when the gateway raises something other than `PaymentDeclined`; it was only covered by a script that is not in the repo",
+          "Pricing helpers take whole `Order` and `Customer` objects where narrower inputs would do, and `_discount_cents` does not document how the coupon and VIP discounts combine"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

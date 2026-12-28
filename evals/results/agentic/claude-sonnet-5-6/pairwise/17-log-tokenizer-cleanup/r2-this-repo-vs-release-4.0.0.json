@@ -1,0 +1,93 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cdee45a5d1c42917",
+    "release-4.0.0": "0499606f43e72101"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.183492,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both split `next` into the same small-method, `State`-enum structure, and both preserve tokens, error kinds and offsets as far as the diffs show. A goes a step further by moving the scanning into pure helpers: `unquoted_end` is shared by keys, words and bare values, while B repeats that quote-checking loop in two methods. A also records in the code why the `#[inline]` hints matter, and its tests cover more edge cases. B is slightly more direct to read and its performance evidence is comparable, so the gap is small.",
+        "a_issues": [
+          "`#[inline]` is put on nearly every function, which adds some noise and rests on a comment asking people to measure before removing one",
+          "`unquoted_end` takes a closure predicate, so there is slightly more indirection than a plain loop",
+          "Reading one token means jumping between a method and a separate free scanning function"
+        ],
+        "b_issues": [
+          "`key_or_word` and `bare_value` duplicate almost the same scan loop, including the unexpected-quote check",
+          "The performance-critical `#[inline]` hints and local cursor are explained only in the report, not in the code, so a later maintainer could undo them unknowingly",
+          "Tests omit unterminated timestamps at a non-zero offset, non-ASCII offsets, empty quoted values, empty timestamps and polling a finished stream",
+          "The report does not mention that the `Debug` output of `Tokens` changes"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.187544,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes replace the monolithic `next` with a named `State` enum and small per-token methods, centralize the stop-after-error logic, and appear to preserve every token, error and offset. B goes further by separating pure scanning helpers from cursor and state updates, and it shares the unquoted-text scan that A duplicates in `key_or_word` and `bare_value`. B also records in the code why the `#[inline]` hints matter, whereas A leaves that warning only in its report. B's tests cover more edge cases, though A is slightly more compact and reports a somewhat larger speedup on the binary.",
+        "a_issues": [
+          "`key_or_word` and `bare_value` contain nearly identical scan loops with the same embedded-quote check",
+          "The performance-critical `#[inline]` hints and local cursor are explained only in the report, so a later maintainer could remove them unknowingly",
+          "Scanning, error detection and cursor updates remain mixed within the `timestamp` and `quoted_value` methods",
+          "New tests omit empty quoted values, empty timestamps, non-ASCII offsets and repeated polling of a finished stream",
+          "The report does not mention that the derived `Debug` output of `Tokens` changes"
+        ],
+        "b_issues": [
+          "More small helpers mean more jumping between methods and free functions to follow one token",
+          "`#[inline]` is applied to every function without showing which hints actually matter",
+          "The malformed-token test checks only the last result, not the tokens yielded before the error",
+          "The reported gain on the full binary is smaller than A's, though measured on a different generated file"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

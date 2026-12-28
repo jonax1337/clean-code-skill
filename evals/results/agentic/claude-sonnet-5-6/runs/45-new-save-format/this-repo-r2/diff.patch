@@ -1,0 +1,551 @@
+diff --git a/README.md b/README.md
+index fedc440..da3cd8d 100644
+--- a/README.md
++++ b/README.md
+@@ -6,25 +6,34 @@ file, `propstore.json` in the current folder unless `--file` says otherwise.
+     python -m propstore add "Wine glass" --quantity 24 --place "Rack B" --tag glass
+     python -m propstore list
+ 
+ ## Commands
+ 
+ | Command | What it does |
+ | --- | --- |
+ | `add NAME [--quantity N] [--place PLACE] [--tag TAG ...]` | Adds a prop. The quantity is 1 unless given; 0 is for a prop that has a place but still has to be bought or built. |
+-| `move NAME PLACE` | Puts a prop in another place. |
++| `move NAME PLACE [--quantity N] [--from PLACE]` | Puts a prop in another place: all of it, or `N` of those in the `--from` place. |
+ | `remove NAME --reason TEXT` | Takes a prop out of the inventory. |
+ | `restore NAME` | Brings a removed prop back the way it was. |
+-| `list [--place PLACE] [--tag TAG]` | Lists the props, or only what is in one place or has one tag. |
++| `list [--place PLACE] [--tag TAG]` | Lists the props, one line for each place a prop is in, or only what is in one place or has one tag. |
+ | `places` | Lists every place with the number of items in it. |
+ | `removed` | Lists the removed props and why they went. |
+ 
+ A prop without a place is listed under `no place`.
+ 
++A prop can be in several places, with a quantity for each:
++
++    python -m propstore move "Wine glass" "Rehearsal room" --quantity 6 --from "Rack B"
++
++- `--from` can be left out while the prop is all in one place. `--from "no place"` takes those without a place.
++- `--from` without `--quantity` moves everything that is in that place.
++- `move` without either gathers everything, from all places, in the new one.
++- Moving more than there is in the source place is an error.
++
+ ## Layout
+ 
+ - `propstore/models.py`: the records.
+ - `propstore/inventory.py`: `Inventory`, the rules for changing them.
+ - `propstore/storage.py`: reads and writes the JSON file.
+ - `propstore/report.py`: turns an inventory into lines of text.
+ - `propstore/cli.py`: command line entry point.
+ 
+@@ -38,12 +47,13 @@ The inventory is years of work for most groups, and many of them skip releases.
+ - A file in a newer format than the release knows is refused and left alone. Any change to what is stored gets a new
+   format number, so that groups with different releases on their laptops cannot damage a shared file.
+ 
+ | Format | Since release | Content |
+ | --- | --- | --- |
+ | 1 | 0.1 | A bare list of `{"name", "where", "qty"}`. `where` is left out for a prop without a place, `qty` when it is 1. |
+ | 2 | 0.4 | `{"version": 2, "props": [...]}` with `name`, `quantity` and `place` (`""` without a place) for each prop. |
+ | 3 | 0.7 | Props have `tags`, and `place` is `null` without a place. `removed` holds `{"prop", "reason"}` for each removed prop. |
++| 4 | 0.10 | Each prop has `stock`, a list of `{"place", "quantity"}`, instead of `place` and `quantity`. |
+ 
+ ## Tests
+ 
+     python -m pytest
+diff --git a/propstore/cli.py b/propstore/cli.py
+index f674dc6..60804e0 100644
+--- a/propstore/cli.py
++++ b/propstore/cli.py
+@@ -18,20 +18,26 @@ def build_parser() -> argparse.ArgumentParser:
+     add.add_argument("name")
+     add.add_argument("--quantity", type=int, default=1)
+     add.add_argument("--place")
+     add.add_argument("--tag", action="append", default=[], dest="tags")
+     add.set_defaults(
+         change=lambda inventory, args: inventory.add(args.name, args.quantity, args.place, args.tags)
+     )
+ 
+-    move = commands.add_parser("move", help="put a prop in another place")
++    move = commands.add_parser("move", help="put a prop, or some of it, in another place")
+     move.add_argument("name")
+     move.add_argument("place")
+-    move.set_defaults(change=lambda inventory, args: inventory.move(args.name, args.place))
++    move.add_argument("--quantity", type=int, help="move only this many")
++    move.add_argument("--from", dest="source", help="the place to move them from")
++    move.set_defaults(
++        change=lambda inventory, args: inventory.move(
++            args.name, args.place, args.quantity, args.source
++        )
++    )
+ 
+     remove = commands.add_parser("remove", help="take a prop out of the inventory")
+     remove.add_argument("name")
+     remove.add_argument("--reason", required=True)
+     remove.set_defaults(change=lambda inventory, args: inventory.remove(args.name, args.reason))
+ 
+     restore = commands.add_parser("restore", help="bring a removed prop back")
+     restore.add_argument("name")
+diff --git a/propstore/errors.py b/propstore/errors.py
+index 2d9dbff..377bf04 100644
+--- a/propstore/errors.py
++++ b/propstore/errors.py
+@@ -7,14 +7,25 @@ class UnknownProp(PropstoreError):
+         super().__init__(f"there is no prop called {name!r}")
+ 
+ 
+ class DuplicateProp(PropstoreError):
+     def __init__(self, name: str) -> None:
+         super().__init__(f"there already is a prop called {name!r}")
+ 
+ 
++class NotThere(PropstoreError):
++    def __init__(self, name: str, place: str) -> None:
++        super().__init__(f"there is no {name!r} in {place!r}")
++
++
++class SeveralPlaces(PropstoreError):
++    def __init__(self, name: str, places: list[str]) -> None:
++        listed = ", ".join(repr(place) for place in sorted(places))
++        super().__init__(f"{name!r} is in several places ({listed}); say which one with --from")
++
++
+ class InvalidQuantity(PropstoreError):
+     pass
+ 
+ 
+ class UnreadableFile(PropstoreError):
+     pass
+diff --git a/propstore/inventory.py b/propstore/inventory.py
+index 422e572..bb65e1d 100644
+--- a/propstore/inventory.py
++++ b/propstore/inventory.py
+@@ -1,12 +1,12 @@
+ from collections.abc import Iterable
+ 
+-from propstore.errors import DuplicateProp, InvalidQuantity, UnknownProp
+-from propstore.models import Prop, RemovedProp
++from propstore.errors import DuplicateProp, InvalidQuantity, NotThere, SeveralPlaces, UnknownProp
++from propstore.models import NO_PLACE, Prop, RemovedProp
+ 
+ 
+ class Inventory:
+     """The props of one group. Names are unique among the props that have not been removed."""
+ 
+     def __init__(self, props: Iterable[Prop] = (), removed: Iterable[RemovedProp] = ()) -> None:
+         self.props = list(props)
+         self.removed = list(removed)
+@@ -18,31 +18,67 @@ class Inventory:
+         raise UnknownProp(name)
+ 
+     def add(
+         self, name: str, quantity: int = 1, place: str | None = None, tags: Iterable[str] = ()
+     ) -> None:
+         if quantity < 0:
+             raise InvalidQuantity(f"the quantity cannot be negative, got {quantity}")
+         self._require_free(name)
+-        self.props.append(Prop(name, quantity, place, list(tags)))
++        self.props.append(Prop(name, {place: quantity}, list(tags)))
+ 
+-    def move(self, name: str, place: str) -> None:
+-        self.find(name).place = place
++    def move(
++        self, name: str, place: str, quantity: int | None = None, source: str | None = None
++    ) -> None:
++        """Move all of a prop, or only some or all of what is in the source place."""
++        prop = self.find(name)
++        if quantity is None and source is None:
++            prop.stock = {place: prop.quantity}
++            return
++        source_place = self._source_place(prop, source)
++        there = prop.stock[source_place]
++        if quantity is None:
++            quantity = there
++        elif quantity < 1:
++            raise InvalidQuantity(f"the quantity to move must be at least 1, got {quantity}")
++        elif quantity > there:
++            raise InvalidQuantity(
++                f"cannot move {quantity} of {name!r}, "
++                f"there are only {there} in {source_place or NO_PLACE!r}"
++            )
++        if source_place == place:
++            return
++        if quantity == there:
++            del prop.stock[source_place]
++        else:
++            prop.stock[source_place] = there - quantity
++        prop.stock[place] = prop.stock.get(place, 0) + quantity
+ 
+     def remove(self, name: str, reason: str) -> None:
+         prop = self.find(name)
+         self.props.remove(prop)
+         self.removed.append(RemovedProp(prop, reason))
+ 
+     def restore(self, name: str) -> None:
+         """Bring back the prop of that name that was removed last."""
+         self._require_free(name)
+         for entry in reversed(self.removed):
+             if entry.prop.name == name:
+                 self.removed.remove(entry)
+                 self.props.append(entry.prop)
+                 return
+         raise UnknownProp(name)
+ 
++    def _source_place(self, prop: Prop, source: str | None) -> str | None:
++        """The place to move from: the one asked for, or else the only one the prop is in."""
++        if source is None:
++            if len(prop.stock) > 1:
++                raise SeveralPlaces(prop.name, [place or NO_PLACE for place in prop.stock])
++            return next(iter(prop.stock))
++        if source in prop.stock:
++            return source
++        if source == NO_PLACE and None in prop.stock:
++            return None
++        raise NotThere(prop.name, source)
++
+     def _require_free(self, name: str) -> None:
+         if any(prop.name == name for prop in self.props):
+             raise DuplicateProp(name)
+diff --git a/propstore/models.py b/propstore/models.py
+index c2b4697..93e77a1 100644
+--- a/propstore/models.py
++++ b/propstore/models.py
+@@ -1,15 +1,21 @@
+ from dataclasses import dataclass, field
+ 
++NO_PLACE = "no place"
++
+ 
+ @dataclass
+ class Prop:
+     name: str
+-    quantity: int = 1
+-    place: str | None = None
++    stock: dict[str | None, int]
++    """How many are in each place; None stands for no place."""
+     tags: list[str] = field(default_factory=list)
+ 
++    @property
++    def quantity(self) -> int:
++        return sum(self.stock.values())
++
+ 
+ @dataclass
+ class RemovedProp:
+     prop: Prop
+     reason: str
+diff --git a/propstore/report.py b/propstore/report.py
+index 213cf28..0a46430 100644
+--- a/propstore/report.py
++++ b/propstore/report.py
+@@ -1,31 +1,30 @@
+ from collections import Counter
+ 
+ from propstore.inventory import Inventory
+-
+-NO_PLACE = "no place"
++from propstore.models import NO_PLACE
+ 
+ 
+ def list_lines(inventory: Inventory, place: str | None = None, tag: str | None = None) -> list[str]:
+-    """One line per prop, sorted by name."""
+-    props = [
+-        prop
++    """One line per prop and place it is in, sorted by name and then place."""
++    rows = [
++        (prop.name, held_in or NO_PLACE, quantity)
+         for prop in inventory.props
+-        if (place is None or prop.place == place) and (tag is None or tag in prop.tags)
+-    ]
+-    return [
+-        f"{prop.quantity:>4}  {prop.name}  [{prop.place or NO_PLACE}]"
+-        for prop in sorted(props, key=lambda prop: prop.name)
++        if tag is None or tag in prop.tags
++        for held_in, quantity in prop.stock.items()
++        if place is None or held_in == place
+     ]
++    return [f"{quantity:>4}  {name}  [{held_in}]" for name, held_in, quantity in sorted(rows)]
+ 
+ 
+ def place_lines(inventory: Inventory) -> list[str]:
+     """One line per place with the number of items in it, sorted by place."""
+     totals: Counter[str] = Counter()
+     for prop in inventory.props:
+-        totals[prop.place or NO_PLACE] += prop.quantity
++        for place, quantity in prop.stock.items():
++            totals[place or NO_PLACE] += quantity
+     return [f"{total:>4}  {place}" for place, total in sorted(totals.items())]
+ 
+ 
+ def removed_lines(inventory: Inventory) -> list[str]:
+     """One line per removed prop, in the order they were removed."""
+     return [f"{entry.prop.name}: {entry.reason}" for entry in inventory.removed]
+diff --git a/propstore/storage.py b/propstore/storage.py
+index e2a8b13..2b1fb9f 100644
+--- a/propstore/storage.py
++++ b/propstore/storage.py
+@@ -4,17 +4,17 @@ import json
+ import os
+ import shutil
+ from pathlib import Path
+ 
+ from propstore.errors import UnreadableFile
+ from propstore.inventory import Inventory
+ from propstore.models import Prop, RemovedProp
+ 
+-FORMAT_VERSION = 3
++FORMAT_VERSION = 4
+ 
+ 
+ def load(path: Path) -> Inventory:
+     """The inventory in the file, or an empty one when there is no file yet."""
+     if not path.exists():
+         return Inventory()
+     document = _read_document(path)
+     while _version_of(document) < FORMAT_VERSION:
+@@ -63,24 +63,24 @@ def _version_of(document: dict | list) -> int:
+ 
+ def _keep_copy_of_older_format(path: Path) -> None:
+     version = _version_of(_read_document(path))
+     if version < FORMAT_VERSION:
+         shutil.copyfile(path, path.with_name(f"{path.name}.v{version}.bak"))
+ 
+ 
+ def _prop_from_record(record: dict) -> Prop:
+-    return Prop(record["name"], record["quantity"], record["place"], record["tags"])
++    stock = {entry["place"]: entry["quantity"] for entry in record["stock"]}
++    return Prop(record["name"], stock, record["tags"])
+ 
+ 
+ def _prop_to_record(prop: Prop) -> dict:
+     return {
+         "name": prop.name,
+-        "quantity": prop.quantity,
+-        "place": prop.place,
++        "stock": [{"place": place, "quantity": quantity} for place, quantity in prop.stock.items()],
+         "tags": prop.tags,
+     }
+ 
+ 
+ def _upgrade_v1(document: list) -> dict:
+     props = [
+         {
+             "name": record["name"],
+@@ -91,12 +91,30 @@ def _upgrade_v1(document: list) -> dict:
+     ]
+     return {"version": 2, "props": props}
+ 
+ 
+ def _upgrade_v2(document: dict) -> dict:
+     props = [
+         {**record, "place": record["place"] or None, "tags": []} for record in document["props"]
+     ]
+-    return {"version": FORMAT_VERSION, "props": props, "removed": []}
++    return {"version": 3, "props": props, "removed": []}
+ 
+ 
+-UPGRADES = {1: _upgrade_v1, 2: _upgrade_v2}
++def _upgrade_v3(document: dict) -> dict:
++    return {
++        "version": 4,
++        "props": [_upgrade_v3_record(record) for record in document["props"]],
++        "removed": [
++            {**entry, "prop": _upgrade_v3_record(entry["prop"])} for entry in document["removed"]
++        ],
++    }
++
++
++def _upgrade_v3_record(record: dict) -> dict:
++    return {
++        "name": record["name"],
++        "stock": [{"place": record["place"], "quantity": record["quantity"]}],
++        "tags": record["tags"],
++    }
++
++
++UPGRADES = {1: _upgrade_v1, 2: _upgrade_v2, 3: _upgrade_v3}
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 2083d92..2ae52b8 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -1,8 +1,10 @@
++import pytest
++
+ from propstore.cli import main
+ 
+ 
+ def test_list_shows_quantity_name_and_place(propstore):
+     propstore("add", "Wine glass", "--quantity", "24", "--place", "Rack B")
+     propstore("add", "Candlestick")
+ 
+     assert propstore("list") == [
+@@ -55,8 +57,106 @@ def test_removed_props_are_listed_with_the_reason(propstore):
+     assert propstore("removed") == ["Vase: broken in act two"]
+ 
+ 
+ def test_a_mistake_is_reported_without_a_traceback(stock_file, capsys):
+     assert main(["--file", str(stock_file), "move", "Sword", "Rack B"]) == 1
+ 
+     assert capsys.readouterr().err == "propstore: there is no prop called 'Sword'\n"
+     assert not stock_file.exists()
++
++
++@pytest.fixture
++def glasses(propstore):
++    propstore("add", "Wine glass", "--quantity", "24", "--place", "Rack B")
++
++
++def test_some_of_a_prop_can_be_moved(propstore, glasses):
++    propstore("move", "Wine glass", "Rehearsal room", "--quantity", "6", "--from", "Rack B")
++
++    assert propstore("list") == [
++        "  18  Wine glass  [Rack B]",
++        "   6  Wine glass  [Rehearsal room]",
++    ]
++    assert propstore("places") == ["  18  Rack B", "   6  Rehearsal room"]
++    assert propstore("list", "--place", "Rehearsal room") == ["   6  Wine glass  [Rehearsal room]"]
++
++
++def test_from_can_be_left_out_while_a_prop_is_in_one_place(propstore, glasses):
++    propstore("move", "Wine glass", "Bar", "--quantity", "6")
++
++    assert propstore("list") == ["   6  Wine glass  [Bar]", "  18  Wine glass  [Rack B]"]
++
++
++def test_moving_all_that_is_in_a_place_empties_it(propstore, glasses):
++    propstore("move", "Wine glass", "Bar", "--quantity", "24")
++
++    assert propstore("list") == ["  24  Wine glass  [Bar]"]
++    assert propstore("places") == ["  24  Bar"]
++
++
++def test_from_without_a_quantity_moves_only_what_is_there(propstore, glasses):
++    propstore("move", "Wine glass", "Bar", "--quantity", "6")
++    propstore("move", "Wine glass", "Foyer", "--quantity", "4", "--from", "Rack B")
++
++    propstore("move", "Wine glass", "Bar", "--from", "Rack B")
++
++    assert propstore("list") == ["  20  Wine glass  [Bar]", "   4  Wine glass  [Foyer]"]
++
++
++def test_a_plain_move_gathers_everything(propstore, glasses):
++    propstore("move", "Wine glass", "Bar", "--quantity", "6")
++
++    propstore("move", "Wine glass", "Foyer")
++
++    assert propstore("list") == ["  24  Wine glass  [Foyer]"]
++
++
++@pytest.mark.parametrize("options", [["--quantity", "6"], ["--from", "Rack B"]])
++def test_moving_to_where_they_already_are_changes_nothing(propstore, glasses, options):
++    propstore("move", "Wine glass", "Rack B", *options)
++
++    assert propstore("list") == ["  24  Wine glass  [Rack B]"]
++
++
++def test_those_without_a_place_can_be_named_as_the_source(propstore):
++    propstore("add", "Plate", "--quantity", "5")
++    propstore("move", "Plate", "Bar", "--quantity", "2")
++
++    propstore("move", "Plate", "Foyer", "--quantity", "1", "--from", "no place")
++
++    assert propstore("list") == [
++        "   2  Plate  [Bar]",
++        "   1  Plate  [Foyer]",
++        "   2  Plate  [no place]",
++    ]
++
++
++def test_a_removed_prop_comes_back_in_all_its_places(propstore, glasses):
++    propstore("move", "Wine glass", "Bar", "--quantity", "6")
++
++    propstore("remove", "Wine glass", "--reason", "lent out")
++    propstore("restore", "Wine glass")
++
++    assert propstore("list") == ["   6  Wine glass  [Bar]", "  18  Wine glass  [Rack B]"]
++
++
++@pytest.mark.parametrize(
++    "options, message",
++    [
++        (["--quantity", "19", "--from", "Rack B"], "there are only 18 in 'Rack B'"),
++        (["--quantity", "0", "--from", "Rack B"], "must be at least 1, got 0"),
++        (["--quantity", "-1", "--from", "Rack B"], "must be at least 1, got -1"),
++        (["--quantity", "1", "--from", "Armoury"], "there is no 'Wine glass' in 'Armoury'"),
++        (["--from", "no place"], "there is no 'Wine glass' in 'no place'"),
++        (["--quantity", "1"], "('Bar', 'Rack B'); say which one with --from"),
++    ],
++)
++def test_a_move_that_cannot_be_done_changes_nothing(
++    propstore, glasses, stock_file, capsys, options, message
++):
++    propstore("move", "Wine glass", "Bar", "--quantity", "6")
++    before = stock_file.read_bytes()
++
++    assert main(["--file", str(stock_file), "move", "Wine glass", "Foyer", *options]) == 1
++
++    assert message in capsys.readouterr().err
++    assert stock_file.read_bytes() == before
+diff --git a/tests/test_old_formats.py b/tests/test_old_formats.py
+new file mode 100644
+index 0000000..e1feda3
+--- /dev/null
++++ b/tests/test_old_formats.py
+@@ -0,0 +1,57 @@
++import json
++
++import pytest
++
++FORMAT_1 = [{"name": "Wine glass", "where": "Rack B", "qty": 24}, {"name": "Candlestick"}]
++FORMAT_2 = {
++    "version": 2,
++    "props": [
++        {"name": "Wine glass", "quantity": 24, "place": "Rack B"},
++        {"name": "Candlestick", "quantity": 1, "place": ""},
++    ],
++}
++FORMAT_3 = {
++    "version": 3,
++    "props": [
++        {"name": "Wine glass", "quantity": 24, "place": "Rack B", "tags": ["glass"]},
++        {"name": "Candlestick", "quantity": 1, "place": None, "tags": []},
++    ],
++    "removed": [
++        {
++            "prop": {"name": "Vase", "quantity": 2, "place": "Rack A", "tags": ["glass"]},
++            "reason": "broken",
++        }
++    ],
++}
++
++
++@pytest.mark.parametrize("version, document", [(1, FORMAT_1), (2, FORMAT_2), (3, FORMAT_3)])
++def test_an_older_file_opens_and_is_kept_when_first_changed(
++    propstore, stock_file, version, document
++):
++    stock_file.write_text(json.dumps(document), encoding="utf-8")
++    original = stock_file.read_bytes()
++
++    assert propstore("list") == ["   1  Candlestick  [no place]", "  24  Wine glass  [Rack B]"]
++    assert propstore("places") == ["  24  Rack B", "   1  no place"]
++    assert stock_file.read_bytes() == original
++
++    propstore("add", "Sword")
++
++    assert stock_file.with_name(f"stock.json.v{version}.bak").read_bytes() == original
++    assert propstore("list") == [
++        "   1  Candlestick  [no place]",
++        "   1  Sword  [no place]",
++        "  24  Wine glass  [Rack B]",
++    ]
++
++
++def test_removed_props_and_tags_of_a_format_3_file_survive(propstore, stock_file):
++    stock_file.write_text(json.dumps(FORMAT_3), encoding="utf-8")
++
++    propstore("restore", "Vase")
++
++    assert propstore("list", "--tag", "glass") == [
++        "   2  Vase  [Rack A]",
++        "  24  Wine glass  [Rack B]",
++    ]

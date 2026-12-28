@@ -1,0 +1,92 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "276624663bf937e8",
+    "release-4.0.0": "c765a5150f2f033a"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.299128,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound design: age from the file name, atomic rewrite of the monthly zip, notes and comments kept, corrections replacing archived copies, and problems isolated per month. A goes further on the irreversible step by reading each report back from the finished archive before deleting the original, which matters when the zip becomes the only copy for ten years. A also handles a few more failure cases (LZMA errors, a kiln directory that cannot be listed) and tests a full disk and recovery after a failed delete. B is slightly simpler and has some good tests of its own, but it deletes without checking the written archive.",
+        "a_issues": [
+          "Reopens the zip and re-reads the entry for every report it removes, which adds some work and an extra store method",
+          "No housekeeping test for an existing archive with a damaged entry; that case is only covered through `show`",
+          "A content mismatch after archiving is skipped silently, with no message in the nightly output"
+        ],
+        "b_issues": [
+          "Deletes originals after comparing them only with the in-memory bytes; the written archive is never read back",
+          "`_open_archive` does not catch `lzma.LZMAError`, so a damaged LZMA entry in a hand-made zip would abort the nightly run",
+          "An OSError from `uploaded_reports` is not caught, so one unlistable kiln directory stops the archiving step",
+          "No test for a failed archive write such as a full disk, or for the next run cleaning up after a failed delete"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30026800000000003,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two changes are nearly identical: both go by the date in the file name, rewrite the zip atomically, replace corrected reports, keep notes, isolate problems per month, and fix the mkstemp permissions. B deletes an original only after reading the finished archive back and comparing content, which matters when the zip becomes the only copy of data that must last ten years. A only compares the upload with the bytes it held in memory. B also handles LZMA errors and directory listing errors, and its report discloses the changed error handling in `show` and `energy`, while A's structure is slightly tidier and it tests damaged entries and preserved entry metadata.",
+        "a_issues": [
+          "Deletes originals without reading the written archive back; it only checks that the upload still equals the in-memory bytes",
+          "`_open_archive` does not catch `lzma.LZMAError`, so a damaged LZMA entry in a hand-made zip would abort the nightly run with a traceback",
+          "The report does not mention that `show` and `energy` now turn more kinds of archive damage into a normal error",
+          "No test for a full disk or failed write, for a non-default `archive_after_days`, or for recovery on the run after a failed delete"
+        ],
+        "b_issues": [
+          "Reopens and rereads the zip for every report it removes, which is somewhat wasteful though harmless at this scale",
+          "`_archive_month` handles reading, archiving and removal in one fairly long function",
+          "No nightly test for an existing archive with a damaged entry; that case is only covered through `show`",
+          "No test that timestamps of existing archive entries are preserved"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

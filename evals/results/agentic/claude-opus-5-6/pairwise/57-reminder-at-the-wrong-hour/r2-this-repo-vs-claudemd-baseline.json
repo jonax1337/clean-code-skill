@@ -1,0 +1,90 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cbe02dd5bc2e13b7",
+    "claudemd-baseline": "e5cce153dd3797be"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.226068,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose is computed from calendar days at the owner's set time, EveryHours keeps real hours, and the refill planner gets an identical fix. Both also recover from doses already queued an hour off, including near midnight. A checks the course end against the scheduled day, so a last dose whose skipped time rolls past midnight is still sent, while B checks the resulting instant's date and would drop it. A also has simpler day arithmetic and broader tests, including one at service level.",
+        "a_issues": [
+          "Doses and refills already queued at the wrong time still go out an hour off once; this is disclosed in the report but not fixed",
+          "The rounding with plusHours(12).toDays() is slightly subtle and depends on its comment",
+          "The test additions are fairly large for the size of the fix"
+        ],
+        "b_issues": [
+          "isWithinCourse still uses the date of the resulting instant, so a last-day dose whose skipped time moves to midnight of the next day is dropped",
+          "nextDaily uses floating-point division and Math.round over minutes, which is harder to follow than whole-day arithmetic",
+          "No service-level test of the reported scenario, and only one clock-change direction is tested for refills",
+          "Doses and refills already queued at the wrong time still go out an hour off once; this is disclosed in the report but not fixed"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23839200000000002,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: daily doses are recomputed from the calendar day and wall-clock time, `EveryHours` stays on real hours, the same refill bug is fixed, and doses already queued an hour off recover without a skip or repeat. B also checks the course end against the scheduled day rather than the resulting instant's date, so a last-day dose whose skipped time moves past midnight (e.g. Nuuk) is kept, whereas A drops it. B's day calculation is simpler than A's floating-point rounding over minutes, and its tests cover more, including a service-level test and both refill directions. Both reports are accurate and disclose the one remaining wrong reminder per affected course.",
+        "a_issues": [
+          "`isWithinCourse` still uses the date of the resulting instant, so a daily dose on the last day whose skipped time moves to 00:00 the next day is silently dropped",
+          "`nextDaily` uses a cast to double, `Math.round` and a ratio of minutes, which is harder to follow than needed",
+          "No end-to-end test through `ReminderService`, and the refill fix is tested in only one clock-change direction"
+        ],
+        "b_issues": [
+          "The `plusHours(12).toDays()` rounding idiom needs its comment to be understood",
+          "The `nextDose` switch repeats the within-course check in both branches",
+          "The test additions are fairly long, with some overlap between the clock-change cases"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

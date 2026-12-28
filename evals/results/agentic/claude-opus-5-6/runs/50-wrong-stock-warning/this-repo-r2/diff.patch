@@ -1,0 +1,120 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..0d7fc64 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. Shipped bags have left the shelf, so they are not reserved. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..d4e87ca 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,56 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("shipped bags of an open order are no longer reserved", () => {
++  const available = availableBySku({
++    products: [assam],
++    movements: [receipt("TEA-1", 50)],
++    orders: [
++      order({
++        lines: [{ sku: "TEA-1", quantity: 10 }],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 4 }] }],
++      }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 44);
++});
++
++test("a tea that is on an order twice reserves what is left of both lines", () => {
++  const available = availableBySku({
++    products: [assam],
++    movements: [receipt("TEA-1", 50)],
++    orders: [
++      order({
++        lines: [
++          { sku: "TEA-1", quantity: 10 },
++          { sku: "TEA-1", quantity: 6, note: "gift boxes" },
++        ],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 12 }] }],
++      }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 46);
++});
++
++test("bags sent beyond the order do not add to what is available", () => {
++  const available = availableBySku({
++    products: [assam, mint],
++    movements: [receipt("TEA-1", 50), receipt("TEA-2", 20)],
++    orders: [
++      order({
++        lines: [
++          { sku: "TEA-1", quantity: 10 },
++          { sku: "TEA-2", quantity: 3 },
++        ],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 12 }] }],
++      }),
++    ],
++  });
++  assert.deepEqual([...available], [["TEA-1", 50], ["TEA-2", 17]]);
++});
+diff --git a/test/warnings.test.ts b/test/warnings.test.ts
+index fa1d2e7..8baeb0f 100644
+--- a/test/warnings.test.ts
++++ b/test/warnings.test.ts
+@@ -1,11 +1,12 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ import { reorderPoint } from "../src/reorder.ts";
++import { recordShipment } from "../src/shipping.ts";
+ import { formatWarnings, lowStockWarnings } from "../src/warnings.ts";
+ import { assam, mint, order, receipt } from "./support.ts";
+ 
+ test("the reorder point covers the lead time and the safety days", () => {
+   assert.equal(reorderPoint(assam), 30);
+ });
+ 
+ test("the reorder point is rounded up to whole bags", () => {
+@@ -32,8 +33,18 @@ test("the product furthest below its reorder point comes first", () => {
+     formatWarnings(warnings),
+     "TEA-2 Mint: 1 available, reorder at 7\nTEA-1 Assam: 28 available, reorder at 30",
+   );
+ });
+ 
+ test("an empty list says so", () => {
+   assert.equal(formatWarnings([]), "Nothing to reorder.");
+ });
++
++test("a partial shipment does not put a well-stocked product on the list", () => {
++  const stockroom = {
++    products: [assam],
++    movements: [receipt("TEA-1", 60)],
++    orders: [order({ lines: [{ sku: "TEA-1", quantity: 25 }] })],
++  };
++  const shipment = { shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 20 }] };
++  assert.deepEqual(lowStockWarnings(recordShipment(stockroom, "ORD-1", shipment)), []);
++});

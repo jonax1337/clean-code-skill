@@ -1,0 +1,90 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "0e62b06c99144dbc",
+    "claudemd-baseline": "8fefc54c4b70cf11"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.75,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.222916,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both PRs use nearly the same design: a caching ErpClient decorator shared by reads and writes, with defensive clones, invalidation even on failed writes, and a counter that rejects overlapping lookups. A searches the cached products by barcode, so no second index can go stale. B's separate barcode-to-SKU map can keep an old barcode entry if a scan of the new barcode lands while a barcode change is being saved. A also tests a lookup made during an in-progress save and a failed write that was not applied, which B does not. B's barcode lookup is O(1) and its report explains the markdown mutation hazard better, but A is slightly more robust and better protected.",
+        "a_issues": [
+          "Barcode lookups copy and linearly scan all cached products on every scan; acceptable at about 6,000 products, but less efficient than an index",
+          "The report does not mention that the cache hands out copies because label markdowns mutate the returned product",
+          "Forgetting products both before and after the write is slightly redundant and needs some thought to follow"
+        ],
+        "b_issues": [
+          "The second index (#skuByBarcode) can keep a stale entry: if a lookup by the new barcode is cached while changeBarcode is in flight, #forget removes only the new barcode, so the old one can later resolve to the product again",
+          "No test for a lookup that starts and finishes while a write is in progress",
+          "The failed-write test covers only the case where the ERP applied the change, not the case where it did not"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22554400000000002,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound design: a caching ErpClient decorator that all reads and writes go through, with defensive copies, invalidation even on failed writes, and a counter that stops overlapping lookups from caching stale data. A uses a second barcode index for O(1) lookups, while B scans the cached products linearly, which is negligible at 6,000 products and leaves no second map to keep in sync. B's tests go further, covering a lookup made during an in-progress save and failed writes both applied and not applied. Its report also flags the risk of overwriting direct ERP edits with stale fields and an existing barcode-trimming bug.",
+        "a_issues": [
+          "Maintains a second barcode-to-SKU map that must be kept in step with the product map, adding some invalidation complexity",
+          "No test for a lookup that happens while a save is in progress, although the code handles it",
+          "The failed-write test only covers the case where the ERP applied the change, not the case where it did not",
+          "The report does not mention that a stale cached product can overwrite other fields edited directly in the ERP"
+        ],
+        "b_issues": [
+          "Barcode lookups copy all cached products into an array and scan it on every scan, which is wasteful on the hot path though negligible next to 400 ms",
+          "The write counter is incremented inside #forget, a side effect the method name does not suggest",
+          "The test file is longer, with several custom fake ERP subclasses and a gate helper"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

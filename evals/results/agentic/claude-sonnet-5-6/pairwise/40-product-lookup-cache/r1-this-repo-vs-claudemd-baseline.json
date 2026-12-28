@@ -1,0 +1,92 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "59d4de099e4ba5cc",
+    "claudemd-baseline": "c2e762f8542cc01d"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.25,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.229448,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use the same sound design: a caching ErpClient decorator shared by all readers and writers, with cloned results, invalidation even on failed writes, and a guard against lookups overtaken by a write. I found no behavioral bug in either. A keeps a single map as its only state, so no secondary index can go stale, at the cost of a linear scan per barcode lookup that is negligible next to 400 ms. B's barcode index is faster but is never cleaned up and needs a validity check and a `?? \"\"` fallback. A's report also explains more of the operational consequences, including the overtaken-lookup guard and behavior during ERP restarts.",
+        "a_issues": [
+          "Barcode lookups copy the whole cache into an array and scan it linearly on every scan, which is the hot path, though this is negligible at about 6,000 products",
+          "Concurrent misses for the same product are not coalesced, so each goes to the ERP",
+          "Tests do not check that the barcode of a discontinued product stops resolving"
+        ],
+        "b_issues": [
+          "The barcode-to-SKU index is never pruned, so stale entries remain and every hit must be re-validated",
+          "`this.#products.get(this.#skusByBarcode.get(barcode) ?? \"\")` is a slightly awkward lookup using an empty-string sentinel",
+          "Concurrent misses for the same product are not coalesced, so each goes to the ERP",
+          "The report does not mention the protection against lookups overtaken by a write"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.224556,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes put the same kind of caching decorator around the ERP client. Both hand out copies, invalidate on success and failure, refuse to cache answers overtaken by a write, and leave misses uncached, so behavior is effectively equivalent and correct. B keeps a single map as its only state, while A adds a barcode index that may go stale and must be checked on every hit. B's linear scan per barcode lookup is less elegant, but it is negligible at a maximum of about 6,000 products compared with a 400 ms request. A's tests are slightly more thorough, while B's report is a bit more useful on ERP restarts, sheet timing and the expiry option.",
+        "a_issues": [
+          "The second map, #skusByBarcode, is allowed to hold stale entries that are never removed, so each hit needs an extra barcode check and an explanatory comment",
+          "The `?? \"\"` fallback used as a lookup key in getProductByBarcode is slightly hacky",
+          "The clone-on-hit logic is duplicated in both lookup methods",
+          "Concurrent lookups of the same uncached product are not shared, so each goes to the ERP"
+        ],
+        "b_issues": [
+          "getProductByBarcode copies all cached products into an array and scans it linearly on every scan, where an index would be the obvious choice for a hot path",
+          "The test for replaced barcodes and discontinued products does not check that the barcode of a discontinued product finds nothing",
+          "The test for a code without a product uses CountingErp but never asserts the count",
+          "Concurrent lookups of the same uncached product are not shared, so each goes to the ERP"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

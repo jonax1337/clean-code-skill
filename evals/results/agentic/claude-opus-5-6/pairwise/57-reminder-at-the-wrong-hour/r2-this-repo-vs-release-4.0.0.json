@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cbe02dd5bc2e13b7",
+    "release-4.0.0": "b6ace04117d59e55"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22971999999999998,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: calendar-day arithmetic for `DailyAt`, real hours for `EveryHours`, the same refill fix, and recovery from queued doses that are an hour off, even across midnight. A also checks the course end against the scheduled day. B checks the date of the resulting instant, so it drops a last-day dose whose skipped time moves past midnight (e.g. 23:30 in Nuuk). A tests that case and has somewhat broader coverage overall. B's day calculation is a little more self-contained and its report leads with the leftover wrong reminder, but these do not outweigh A's more complete correctness.",
+        "a_issues": [
+          "`scheduledDay` derives the day from the elapsed time since the first dose plus a 12-hour rounding, which takes some thought to verify",
+          "Removes `Schedule.interval()` entirely and builds the `Duration` inline in `DosePlanner`, a slightly larger API change than strictly needed",
+          "Reminders already queued at the wrong time still go out once more; this is disclosed but not fixed"
+        ],
+        "b_issues": [
+          "`isWithinCourse` still uses the date of the resulting instant, so a last-day dose whose skipped time moves past midnight is silently dropped",
+          "No test for a skipped time that crosses midnight or for the end of an `EveryHours` course",
+          "The `HOURS_IN_HALF_A_DAY` constant and the `minusNanos(...).plusHours(...)` chain are somewhat cryptic",
+          "Reminders already queued at the wrong time still go out once more; this is disclosed but not fixed"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241948,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both fix the root cause the same way: daily doses are recomputed from the calendar day and the prescribed time, `EveryHours` stays in real hours, and the sibling refill bug is fixed identically. Both also recover shifted doses already in the queue, including those pushed across midnight. B is slightly more correct because it checks the course end against the scheduled day. A checks the date of the resulting instant, so it drops a last-day dose whose skipped time moves to midnight of the next day (e.g. 23:30 in Nuuk). B also tests a skipped time that crosses midnight and the end of hourly courses, while A has a slightly smaller diff and a more upfront report.",
+        "a_issues": [
+          "`isWithinCourse` still uses the date of the resulting instant, so a last-day dose whose skipped time moves to 00:00 the next day is silently dropped (e.g. 23:30 in America/Nuuk)",
+          "No test for a skipped time that moves past midnight",
+          "The `scheduledDay` comment only mentions old queue files, not skipped times that cross midnight",
+          "The `HOURS_IN_HALF_A_DAY` constant and the minusNanos/plusHours arithmetic take some effort to follow"
+        ],
+        "b_issues": [
+          "Removes `interval()` from `EveryHours` as well and inlines `Duration.ofHours` in the planner, which is slightly more churn than needed",
+          "`scheduledDay` counts elapsed real time from the first dose with a bare 12-hour rounding, which is less direct than using the local time",
+          "The report opens by saying shifted courses correct themselves and only mentions the one remaining wrong reminder further down",
+          "The Nuuk test does not cover the case where the skipped dose falls on the last day, which is where its end-of-course check matters"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

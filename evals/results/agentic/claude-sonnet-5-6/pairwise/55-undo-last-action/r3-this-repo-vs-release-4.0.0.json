@@ -1,0 +1,92 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "08d516dc269e1fac",
+    "release-4.0.0": "145ca2df12f9955a"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 1.0,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 0.5,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.250044,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes undo one whole command at a time, skip commands that change nothing, preserve `airedAt` and never reuse ids. A handles the cursor more carefully: a selection made after the change survives the undo. B silently moves the cursor back, so the next `add` can land in the wrong place. B's rule that aired segments stay in the order is thoughtful and disclosed, but it adds unrequested policy and reducer logic, makes an undo only partial, and is inconsistent with `remove`. A does the plain undo and raises the aired-segment question for the developer to decide.",
+        "a_issues": [
+          "Undoing an `add` or `opener` after one of its segments has aired drops that segment from the running order, so its title and kind are lost from the show file (disclosed in the report, but the undo reply gives no warning)",
+          "Recording lives in `session.ts` with a special case on `name !== \"undo\"`, while the undo logic is in `commands.ts`",
+          "The cursor test named 'unless its segment goes away' never reaches the case where the cursor was moved to a different segment that then disappears"
+        ],
+        "b_issues": [
+          "Undo always resets the cursor to its position before the change, overriding a later `select`, so a following `add` can insert in the wrong place",
+          "Keeping aired segments is an unrequested policy that makes undo partial, is inconsistent with `remove`, and adds merge logic to the reducer",
+          "The reply can contradict itself, e.g. 'Undone: Added 4: Night Bus. Kept Night Bus: it has aired', and the note repeats on further undos",
+          "Every mutating command must be wrapped in `undoable`, so a future command can easily be left out of undo",
+          "No test covers a cursor moved between the change and the undo"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.237332,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes undo one whole command at a time, skip no-op commands, and preserve `airedAt` and `nextId` while restoring the order through a single reducer action. B handles the cursor better: a selection the producer made after the change survives the undo, whereas A silently overwrites it, so the next `add` can land in the wrong place. A's protection of aired segments is thoughtful and disclosed, but it is an unrequested policy that makes undo partial, differs from how `remove` behaves, and adds logic to the reducer. B keeps plain undo semantics and raises the aired-segment question in its report instead.",
+        "a_issues": [
+          "Undo always resets the cursor to its position before the change, even if the producer has used `select` since, so the next `add` may insert in an unexpected place",
+          "Adds an unrequested rule that aired segments survive undo, so undo is sometimes partial and is inconsistent with `remove`, which still drops aired segments",
+          "Reusing the original reply gives confusing messages for some commands, e.g. `Undone: Letters is at place 2` or `Undone: Paper Boats is 4:10 long`",
+          "Each mutating command must be wrapped in `undoable`, so a future command can easily be left out of undo"
+        ],
+        "b_issues": [
+          "Undoing an `add` or `opener` after a segment has aired drops that segment from the running order, leaving an air time in `airedAt` with no title or kind in the show file (disclosed in the report)",
+          "Undo recording sits in `session.execute` with a special case on `name !== \"undo\"`",
+          "The cursor logic needs both `selectedBefore` and `selectedAfter`, which is a little more state to follow"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8c9eb2ebd674d0a2",
+    "claudemd-baseline": "7932e60903a6ec61"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.0,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.294068,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes archive safely: age comes from the file name, notes and corrections are handled, the new zip is verified before replacement, and originals are re-checked before deletion. B is more faithful in the details. Its dry run reports damaged archives instead of claiming their reports would be archived, it translates zip failures (including EOFError) into the existing ArchiveError, and it syncs newly created parent directories before originals are deleted. It also leaves controller.log handling alone, while A changes the shared atomic_writer for every caller. A is easier to read and has somewhat clearer tests, so the gap is small.",
+        "a_issues": [
+          "Dry run never opens existing archives or reads the reports, so it prints 'would have archived' for months the real run will refuse",
+          "Changes atomic_writer for all callers, which also alters controller.log permissions; this was not requested, though it is disclosed and beneficial",
+          "ARCHIVE_ERRORS omits EOFError, so an archive with a truncated entry could abort the remaining archiving",
+          "Low-level zipfile and zlib exceptions leak into housekeeping instead of being wrapped in the existing ArchiveError",
+          "Only the archive's immediate directory is synced, so newly created archive/<kiln> directories are not made durable before originals are deleted"
+        ],
+        "b_issues": [
+          "add_to_archive is long and dense: it handles reading, dry run, permissions, writing, verification and three directory syncs in one method",
+          "The dry_run flag passed into a store method called add_to_archive is awkward",
+          "The parametrized test combining a concurrent correction with a failed unlink is harder to follow, and the permissions test only checks a mocked chmod call",
+          "Leaves the existing problem that a shortened controller.log becomes owner-only, and does not mention it to the developer"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "B",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.27505999999999997,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, merge into existing zips, verify the new zip before deleting originals, and keep corrections that arrive during the run. A is somewhat more faithful to the documented behavior: its dry run reads the existing archives and reports the ones that would fail, while B's dry run claims reports would be archived even when the zip is damaged. A also compares the written content with the originals, syncs newly created parent directories, and keeps the store's ArchiveError convention. B is easier to read and has broader tests, but it lets raw zipfile errors leak into housekeeping and changes the shared file writer for controller.log as well.",
+        "a_issues": [
+          "add_to_archive is dense: it mixes the dry-run check, merging, permissions, verification, directory syncing and error translation in one method",
+          "The dry_run flag on a store method and the three chained sync_directory(archive.parent.parent.parent) calls are awkward",
+          "The permissions test only checks that os.chmod was called, and one parametrized test branches between two unrelated scenarios",
+          "atomic_writer still leaves controller.log readable by its owner only; the new docstring documents this but the report does not mention it for the log"
+        ],
+        "b_issues": [
+          "The dry run never opens reports or existing archives, so it says 'would have archived' for months whose zip is damaged and exits 0; the report does not mention this",
+          "add_to_archive raises raw BadZipFile, zlib.error and RuntimeError instead of the store's ArchiveError, so housekeeping has to know zipfile internals",
+          "EOFError from a truncated entry is not caught and would abort the nightly run",
+          "Only the immediate parent directory is synced, so a newly created kiln archive directory might not survive a power cut after the originals are deleted",
+          "Changes atomic_writer's permission behavior for controller.log too, which was not requested, although it is beneficial and disclosed"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "A",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

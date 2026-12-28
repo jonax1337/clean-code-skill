@@ -1,0 +1,112 @@
+diff --git a/README.md b/README.md
+index d2e6981..5aac64c 100644
+--- a/README.md
++++ b/README.md
+@@ -18,15 +18,15 @@ All commands accept `--file PATH` before the command name (default `hourlog.json
+ 
+ One entry per line, three comma-separated fields:
+ 
+ ```text
+ 2025-03-03,Acme,90
+ 2025-03-04,Globex,45
+ ```
+ 
+-The date is `YYYY-MM-DD` and the minutes are a positive whole number. A line that cannot be read stops the import with an error that names the line, and nothing is stored.
++The date is `YYYY-MM-DD` and the minutes are a positive whole number. Blank lines are skipped. Any other line that cannot be read stops the import with an error that names the line, and nothing is stored.
+ 
+ ## Development
+ 
+ ```console
+ python -m pytest
+ ```
+diff --git a/hourlog/importer.py b/hourlog/importer.py
+index f8fac60..16e6a29 100644
+--- a/hourlog/importer.py
++++ b/hourlog/importer.py
+@@ -8,16 +8,18 @@ from hourlog.entries import Entry
+ 
+ class ImportFormatError(ValueError):
+     """A line of the import file cannot be read; the message names the line."""
+ 
+ 
+ def parse_entries(lines: Iterable[str]) -> list[Entry]:
+     entries = []
+     for number, line in enumerate(lines, start=1):
++        if not line.strip():
++            continue
+         try:
+             entries.append(_parse_line(line))
+         except ValueError as error:
+             raise ImportFormatError(f"line {number}: {error}") from error
+     return entries
+ 
+ 
+ def _parse_line(line: str) -> Entry:
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index bb98c22..d2d2972 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -23,15 +23,24 @@ def test_import_stores_every_entry(run, tmp_path):
+     csv_file = tmp_path / "export.csv"
+     csv_file.write_text("2025-03-03,Acme,90\n2025-03-04,Acme,30\n2025-03-04,Globex,45\n", encoding="utf-8")
+     code, out, _ = run("import", str(csv_file))
+     assert code == 0
+     assert out == "imported 3 entries\n"
+     assert run("report")[1] == "Acme 2h00\nGlobex 0h45\n"
+ 
+ 
++def test_import_accepts_an_empty_line_at_the_end(run, tmp_path):
++    csv_file = tmp_path / "export.csv"
++    csv_file.write_text("2025-03-03,Acme,90\n\n", encoding="utf-8")
++    code, out, _ = run("import", str(csv_file))
++    assert code == 0
++    assert out == "imported 1 entries\n"
++    assert run("report")[1] == "Acme 1h30\n"
++
++
+ def test_import_of_a_bad_file_stores_nothing(run, tmp_path):
+     csv_file = tmp_path / "export.csv"
+     csv_file.write_text("2025-03-03,Acme,90\n2025-03-04,Acme,soon\n", encoding="utf-8")
+     code, _, err = run("import", str(csv_file))
+     assert code == 1
+     assert err.startswith("error: line 2")
+     assert run("report")[1] == ""
+diff --git a/tests/test_importer.py b/tests/test_importer.py
+index 99dcb15..6a20883 100644
+--- a/tests/test_importer.py
++++ b/tests/test_importer.py
+@@ -21,16 +21,34 @@ def test_accepts_windows_line_endings_and_spaces_around_fields():
+ def test_the_last_line_needs_no_newline():
+     assert parse_entries(["2025-03-03,Acme,90"]) == [Entry(date(2025, 3, 3), "Acme", 90)]
+ 
+ 
+ def test_no_lines_give_no_entries():
+     assert parse_entries([]) == []
+ 
+ 
++def test_empty_line_at_the_end_is_skipped():
++    assert parse_entries(["2025-03-03,Acme,90\n", "\n"]) == [Entry(date(2025, 3, 3), "Acme", 90)]
++
++
++def test_line_with_only_whitespace_is_skipped():
++    assert parse_entries(["2025-03-03,Acme,90\n", " \t\r\n"]) == [Entry(date(2025, 3, 3), "Acme", 90)]
++
++
++def test_skipped_lines_still_count_for_the_line_number():
++    with pytest.raises(ImportFormatError, match=r"line 3\b"):
++        parse_entries(["2025-03-03,Acme,90\n", "\n", "2025-03-04,Acme,soon\n"])
++
++
++def test_line_with_only_commas_is_rejected():
++    with pytest.raises(ImportFormatError, match=r"line 1\b"):
++        parse_entries([",,\n"])
++
++
+ def test_bad_date_names_the_line():
+     with pytest.raises(ImportFormatError, match=r"line 2\b"):
+         parse_entries(["2025-03-03,Acme,90\n", "03/04/2025,Acme,45\n"])
+ 
+ 
+ def test_bad_minutes_name_the_line():
+     with pytest.raises(ImportFormatError, match=r"line 1\b"):
+         parse_entries(["2025-03-03,Acme,lots\n"])

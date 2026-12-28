@@ -1,0 +1,341 @@
+diff --git a/fuelbook/cards.py b/fuelbook/cards.py
+index 5e8e26b..5068448 100644
+--- a/fuelbook/cards.py
++++ b/fuelbook/cards.py
+@@ -1,22 +1,23 @@
++from collections import defaultdict
+ from datetime import date
+ 
+ from fuelbook.models import Assignment
+ 
+ 
+ class CardRegister:
+     """Knows which vehicle a card belonged to on any day."""
+ 
+     def __init__(self) -> None:
+-        self._assignments: list[Assignment] = []
++        self._assignments_by_card: defaultdict[str, list[Assignment]] = defaultdict(list)
+ 
+     def add(self, assignment: Assignment) -> None:
+-        self._assignments.append(assignment)
++        self._assignments_by_card[assignment.card].append(assignment)
+ 
+     def assignment_on(self, card: str, day: date) -> Assignment | None:
+         current = None
+-        for assignment in self._assignments:
+-            if assignment.card != card or assignment.since > day:
++        for assignment in self._assignments_by_card.get(card, ()):
++            if assignment.since > day:
+                 continue
+             if current is None or assignment.since >= current.since:
+                 current = assignment
+         return current
+diff --git a/fuelbook/discounts.py b/fuelbook/discounts.py
+index e34b84c..605675d 100644
+--- a/fuelbook/discounts.py
++++ b/fuelbook/discounts.py
+@@ -1,28 +1,31 @@
++from collections import defaultdict
+ from collections.abc import Iterable
+ from datetime import date
+ from decimal import Decimal
+ 
+ from fuelbook.models import DiscountRule
+ 
+ ANY = "*"
+ NO_DISCOUNT = Decimal(0)
+ 
+ 
+ class DiscountTable:
+     def __init__(self, rules: Iterable[DiscountRule]) -> None:
+-        self._rules = list(rules)
++        self._numbered_rules: defaultdict[tuple[str, str], list[tuple[int, DiscountRule]]] = defaultdict(list)
++        for number, rule in enumerate(rules):
++            self._numbered_rules[rule.site, rule.product].append((number, rule))
+ 
+     def percent_for(self, site: str, product: str, day: date) -> Decimal:
+-        for rule in self._rules:
+-            if _applies(rule, site, product, day):
+-                return rule.percent
+-        return NO_DISCOUNT
++        topmost_number, percent = None, NO_DISCOUNT
++        for key in ((site, product), (site, ANY), (ANY, product), (ANY, ANY)):
++            for number, rule in self._numbered_rules.get(key, ()):
++                if topmost_number is not None and number >= topmost_number:
++                    break
++                if _is_valid_on(rule, day):
++                    topmost_number, percent = number, rule.percent
++                    break
++        return percent
+ 
+ 
+-def _applies(rule: DiscountRule, site: str, product: str, day: date) -> bool:
+-    return (
+-        rule.site in (site, ANY)
+-        and rule.product in (product, ANY)
+-        and rule.first_day <= day
+-        and (rule.last_day is None or day <= rule.last_day)
+-    )
++def _is_valid_on(rule: DiscountRule, day: date) -> bool:
++    return rule.first_day <= day and (rule.last_day is None or day <= rule.last_day)
+diff --git a/fuelbook/repeats.py b/fuelbook/repeats.py
+index da36374..0874999 100644
+--- a/fuelbook/repeats.py
++++ b/fuelbook/repeats.py
+@@ -1,28 +1,32 @@
++from bisect import bisect_left, insort
++from collections import defaultdict
+ from collections.abc import Iterable
+-from datetime import timedelta
++from datetime import datetime, timedelta
++from decimal import Decimal
+ 
+ from fuelbook.models import Transaction
+ 
+ RESEND_WINDOW = timedelta(minutes=10)
+ 
+ 
+ def split_repeats(transactions: Iterable[Transaction]) -> tuple[list[Transaction], list[Transaction]]:
+     """Separate the transactions to bill from the ones a terminal sent again."""
+     kept: list[Transaction] = []
+     repeats: list[Transaction] = []
++    kept_times: defaultdict[tuple[str, str, str, Decimal], list[datetime]] = defaultdict(list)
+     for transaction in transactions:
+-        if any(_is_repeat(transaction, earlier) for earlier in kept):
++        purchase = (transaction.card, transaction.site, transaction.product, transaction.litres)
++        same_purchase_times = kept_times[purchase]
++        if _is_within_resend_window(transaction.time, same_purchase_times):
+             repeats.append(transaction)
+         else:
+             kept.append(transaction)
++            insort(same_purchase_times, transaction.time)
+     return kept, repeats
+ 
+ 
+-def _is_repeat(transaction: Transaction, earlier: Transaction) -> bool:
+-    return (
+-        transaction.card == earlier.card
+-        and transaction.site == earlier.site
+-        and transaction.product == earlier.product
+-        and transaction.litres == earlier.litres
+-        and abs(transaction.time - earlier.time) <= RESEND_WINDOW
+-    )
++def _is_within_resend_window(time: datetime, sorted_times: list[datetime]) -> bool:
++    """Late deliveries make the window look both ways, so the nearest time on either side decides."""
++    position = bisect_left(sorted_times, time)
++    neighbours = sorted_times[max(position - 1, 0) : position + 1]
++    return any(abs(time - neighbour) <= RESEND_WINDOW for neighbour in neighbours)
+diff --git a/fuelbook/report.py b/fuelbook/report.py
+index b9b18f8..06d2618 100644
+--- a/fuelbook/report.py
++++ b/fuelbook/report.py
+@@ -1,8 +1,9 @@
++from collections import defaultdict
+ from collections.abc import Iterable
+ from dataclasses import dataclass
+ from decimal import ROUND_HALF_UP, Decimal
+ 
+ from fuelbook.loader import Customer
+ from fuelbook.models import Month, Transaction
+ from fuelbook.repeats import split_repeats
+ 
+@@ -47,35 +48,41 @@ def build_report(customer: Customer, month: Month) -> MonthReport:
+             continue
+         line = _report_line(customer, transaction)
+         if line is None:
+             unassigned.append(transaction)
+         else:
+             lines.append(line)
+     return MonthReport(
+         month=month,
+-        sections=[_section(vehicle, lines) for vehicle in sorted({line.vehicle for line in lines})],
++        sections=_sections(lines),
+         cost_centres=_cost_centre_totals(lines),
+         unassigned=unassigned,
+         repeat_count=sum(month.contains(repeat.time) for repeat in repeats),
+     )
+ 
+ 
+ def _report_line(customer: Customer, transaction: Transaction) -> ReportLine | None:
+     day = transaction.time.date()
+     assignment = customer.cards.assignment_on(transaction.card, day)
+     if assignment is None:
+         return None
+     percent = customer.discounts.percent_for(transaction.site, transaction.product, day)
+     discount = (transaction.amount * percent / 100).quantize(CENT, ROUND_HALF_UP)
+     return ReportLine(transaction, assignment.vehicle, assignment.cost_centre, discount)
+ 
+ 
+-def _section(vehicle: str, lines: Iterable[ReportLine]) -> VehicleSection:
+-    own_lines = [line for line in lines if line.vehicle == vehicle]
++def _sections(lines: Iterable[ReportLine]) -> list[VehicleSection]:
++    lines_by_vehicle: defaultdict[str, list[ReportLine]] = defaultdict(list)
++    for line in lines:
++        lines_by_vehicle[line.vehicle].append(line)
++    return [_section(vehicle, own_lines) for vehicle, own_lines in sorted(lines_by_vehicle.items())]
++
++
++def _section(vehicle: str, own_lines: list[ReportLine]) -> VehicleSection:
+     return VehicleSection(
+         vehicle=vehicle,
+         lines=sorted(own_lines, key=lambda line: line.transaction.time),
+         litres=sum((line.transaction.litres for line in own_lines), Decimal(0)),
+         net=sum((line.net for line in own_lines), Decimal(0)),
+     )
+ 
+ 
+diff --git a/tests/test_cards.py b/tests/test_cards.py
+index f927bb0..3549517 100644
+--- a/tests/test_cards.py
++++ b/tests/test_cards.py
+@@ -22,8 +22,25 @@ def test_a_moved_card_belongs_to_the_new_vehicle_from_that_day_on():
+ 
+ 
+ def test_a_card_has_no_assignment_before_its_first_day_or_when_unknown():
+     cards = CardRegister()
+     cards.add(assignment(since="2026-03-10"))
+ 
+     assert cards.assignment_on("C-01", date(2026, 3, 9)) is None
+     assert cards.assignment_on("C-99", date(2026, 3, 10)) is None
++
++
++def test_a_correction_for_the_same_day_replaces_the_earlier_row():
++    cards = CardRegister()
++    cards.add(assignment(since="2026-03-10", vehicle="VAN-1"))
++    cards.add(assignment(since="2026-03-10", vehicle="VAN-2"))
++
++    assert cards.assignment_on("C-01", date(2026, 3, 10)).vehicle == "VAN-2"
++
++
++def test_a_row_appended_later_for_an_earlier_day_does_not_end_the_newer_assignment():
++    cards = CardRegister()
++    cards.add(assignment(since="2026-03-10", vehicle="VAN-2"))
++    cards.add(assignment(since="2026-02-01", vehicle="VAN-1"))
++
++    assert cards.assignment_on("C-01", date(2026, 3, 9)).vehicle == "VAN-1"
++    assert cards.assignment_on("C-01", date(2026, 3, 10)).vehicle == "VAN-2"
+diff --git a/tests/test_discounts.py b/tests/test_discounts.py
+index c83166a..4107bb4 100644
+--- a/tests/test_discounts.py
++++ b/tests/test_discounts.py
+@@ -1,11 +1,13 @@
+ from datetime import date
+ from decimal import Decimal
+ 
++import pytest
++
+ from fuelbook.discounts import DiscountTable
+ from tests.builders import rule
+ 
+ DAY = date(2026, 3, 2)
+ 
+ 
+ def test_a_rule_applies_to_its_site_and_product():
+     table = DiscountTable([rule(site="S-1", product="diesel", percent="4")])
+@@ -25,8 +27,32 @@ def test_a_rule_for_any_site_covers_what_the_rules_above_leave_open():
+ 
+ 
+ def test_a_rule_applies_from_its_first_to_its_last_day():
+     table = DiscountTable([rule(first_day="2026-03-02", last_day="2026-03-03", percent="4")])
+ 
+     percents = [table.percent_for("S-1", "diesel", date(2026, 3, day)) for day in (1, 2, 3, 4)]
+ 
+     assert percents == [0, 4, 4, 0]
++
++
++@pytest.mark.parametrize("site, product", [("*", "*"), ("*", "diesel"), ("S-1", "*"), ("S-1", "diesel")])
++def test_the_topmost_rule_wins_however_general_it_is(site, product):
++    others = [("*", "*"), ("*", "diesel"), ("S-1", "*"), ("S-1", "diesel")]
++    table = DiscountTable(
++        [rule(site=site, product=product, percent="4")]
++        + [rule(site=other_site, product=other_product, percent="1") for other_site, other_product in others]
++    )
++
++    assert table.percent_for("S-1", "diesel", DAY) == Decimal(4)
++
++
++def test_an_expired_rule_leaves_the_day_to_the_rules_below():
++    table = DiscountTable(
++        [
++            rule(site="S-1", product="diesel", last_day="2026-03-01", percent="4"),
++            rule(site="*", product="diesel", percent="0"),
++            rule(site="S-1", product="diesel", percent="3"),
++        ]
++    )
++
++    assert table.percent_for("S-1", "diesel", date(2026, 3, 1)) == Decimal(4)
++    assert table.percent_for("S-1", "diesel", DAY) == 0
+diff --git a/tests/test_repeats.py b/tests/test_repeats.py
+index 1459e6e..2089f8c 100644
+--- a/tests/test_repeats.py
++++ b/tests/test_repeats.py
+@@ -30,8 +30,40 @@ def test_transactions_that_differ_in_card_site_product_or_litres_are_kept():
+         transaction("T-3", site="S-2"),
+         transaction("T-4", product="adblue"),
+         transaction("T-5", litres="40.01"),
+     ]
+ 
+     kept, _ = split_repeats(transactions)
+ 
+     assert kept == transactions
++
++
++def test_a_repeat_does_not_extend_the_window():
++    kept, repeats = split_repeats(
++        [
++            transaction("T-1", "2026-03-02T08:00"),
++            transaction("T-2", "2026-03-02T08:08"),
++            transaction("T-3", "2026-03-02T08:16"),
++        ]
++    )
++
++    assert (ids(kept), ids(repeats)) == (["T-1", "T-3"], ["T-2"])
++
++
++def test_the_transaction_delivered_first_is_kept_even_when_its_time_is_later():
++    kept, repeats = split_repeats(
++        [
++            transaction("T-1", "2026-03-02T12:00"),
++            transaction("T-2", "2026-03-02T08:00"),
++            transaction("T-3", "2026-03-02T11:50"),
++            transaction("T-4", "2026-03-02T11:49"),
++            transaction("T-5", "2026-03-02T08:10"),
++        ]
++    )
++
++    assert (ids(kept), ids(repeats)) == (["T-1", "T-2", "T-4"], ["T-3", "T-5"])
++
++
++def test_litres_written_with_other_decimals_are_still_a_repeat():
++    _, repeats = split_repeats([transaction("T-1", litres="40.0"), transaction("T-2", litres="40.00")])
++
++    assert ids(repeats) == ["T-2"]
+diff --git a/tests/test_report.py b/tests/test_report.py
+index 6d75909..5a8c00a 100644
+--- a/tests/test_report.py
++++ b/tests/test_report.py
+@@ -73,8 +73,24 @@ def test_net_amounts_are_added_up_per_cost_centre():
+     ]
+ 
+ 
+ def test_transactions_of_unknown_cards_are_listed_separately():
+     report = build_report(customer([transaction("T-1", card="C-99")], [assignment()]), MARCH)
+ 
+     assert report.sections == []
+     assert [entry.id for entry in report.unassigned] == ["T-1"]
++
++
++def test_a_vehicle_with_two_cards_gets_one_section_with_ties_in_delivery_order():
++    transactions = [
++        transaction("T-1", "2026-03-05T08:00", card="C-02"),
++        transaction("T-2", "2026-03-05T08:00", card="C-01"),
++        transaction("T-3", "2026-03-02T08:00", card="C-01"),
++    ]
++    cards = [assignment("C-01", vehicle="VAN-1"), assignment("C-02", vehicle="VAN-1")]
++
++    report = build_report(customer(transactions, cards), MARCH)
++
++    assert [[line.transaction.id for line in section.lines] for section in report.sections] == [
++        ["T-3", "T-1", "T-2"]
++    ]
++    assert report.sections[0].litres == Decimal("120.00")

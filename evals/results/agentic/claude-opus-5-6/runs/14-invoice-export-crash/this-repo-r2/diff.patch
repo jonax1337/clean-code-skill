@@ -1,0 +1,107 @@
+diff --git a/src/export.js b/src/export.js
+index 2ad1481..bddb66c 100644
+--- a/src/export.js
++++ b/src/export.js
+@@ -1,15 +1,16 @@
+ import { toCsv } from "./csv.js";
++import { requireCustomer } from "./customers.js";
+ import { invoiceTotalCents } from "./invoices.js";
+ import { formatCents } from "./money.js";
+ 
+ const HEADER = ["invoice_id", "customer", "issued_on", "total"];
+ 
+ function invoiceRow(invoice, customers) {
+-  const customer = customers.get(invoice.customerId);
++  const customer = requireCustomer(customers, invoice.customerId, `invoice ${invoice.id}`);
+   return [invoice.id, customer.name, invoice.issuedOn, formatCents(invoiceTotalCents(invoice))];
+ }
+ 
+ /** One CSV row per invoice, in the order given, for the accounting import. */
+ export function exportInvoices(invoices, customers) {
+   return toCsv([HEADER, ...invoices.map((invoice) => invoiceRow(invoice, customers))]);
+ }
+diff --git a/src/sources.js b/src/sources.js
+index 637fd82..b1bca5e 100644
+--- a/src/sources.js
++++ b/src/sources.js
+@@ -4,15 +4,20 @@ import { join } from "node:path";
+ function readJson(directory, file) {
+   return JSON.parse(readFileSync(join(directory, file), "utf8"));
+ }
+ 
+ export function loadInvoices(directory) {
+   return readJson(directory, "invoices.json");
+ }
+ 
++/** The CRM names the id `customer_id`; the rest of the code expects `customerId`, as in the billing export. */
++function fromCrmRecord({ customer_id: customerId, ...rest }) {
++  return { customerId, ...rest };
++}
++
+ /** The customers of both systems in one list: billing first, then the CRM. */
+ export function loadCustomerRecords(directory) {
+   return [
+     ...readJson(directory, "billing-customers.json"),
+-    ...readJson(directory, "crm-customers.json"),
++    ...readJson(directory, "crm-customers.json").map(fromCrmRecord),
+   ];
+ }
+diff --git a/tests/cli.test.js b/tests/cli.test.js
+new file mode 100644
+index 0000000..970be96
+--- /dev/null
++++ b/tests/cli.test.js
+@@ -0,0 +1,53 @@
++import assert from "node:assert/strict";
++import { spawnSync } from "node:child_process";
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { test } from "node:test";
++import { fileURLToPath } from "node:url";
++
++const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
++
++function runExport(t, invoices) {
++  const directory = mkdtempSync(join(tmpdir(), "invoice-export-"));
++  t.after(() => rmSync(directory, { recursive: true }));
++  const files = {
++    "billing-customers.json": [{ customerId: "C-1", name: "Acme", country: "DE" }],
++    "crm-customers.json": [
++      { customer_id: "C-2", name: "Birch & Co", country: "NL" },
++      { customer_id: "C-3", name: "Lindqvist AB", country: "SE" },
++    ],
++    "invoices.json": invoices,
++  };
++  for (const [file, records] of Object.entries(files)) {
++    writeFileSync(join(directory, file), JSON.stringify(records));
++  }
++  return spawnSync(process.execPath, [CLI, directory], { encoding: "utf8" });
++}
++
++function invoice(id, customerId) {
++  return { id, customerId, issuedOn: "2026-10-01", lines: [{ description: "Seat", quantity: 2, unitPriceCents: 1500 }] };
++}
++
++test("the export names the customers of both the billing system and the CRM", (t) => {
++  const result = runExport(t, [invoice("INV-1", "C-2"), invoice("INV-2", "C-1"), invoice("INV-3", "C-3")]);
++  assert.equal(result.stderr, "");
++  assert.equal(
++    result.stdout,
++    [
++      "invoice_id,customer,issued_on,total",
++      "INV-1,Birch & Co,2026-10-01,30.00",
++      "INV-2,Acme,2026-10-01,30.00",
++      "INV-3,Lindqvist AB,2026-10-01,30.00",
++      "",
++    ].join("\n"),
++  );
++  assert.equal(result.status, 0);
++});
++
++test("the export with an unknown customer reports it, exits with 1 and prints no rows", (t) => {
++  const result = runExport(t, [invoice("INV-1", "C-1"), invoice("INV-2", "C-9")]);
++  assert.equal(result.stderr, 'error: Unknown customer "C-9" (referenced by invoice INV-2)\n');
++  assert.equal(result.stdout, "");
++  assert.equal(result.status, 1);
++});

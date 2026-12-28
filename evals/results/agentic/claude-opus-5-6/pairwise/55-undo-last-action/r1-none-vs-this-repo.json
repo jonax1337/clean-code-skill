@@ -1,0 +1,91 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "cfdd204ec5ef7719",
+    "this-repo": "e61f4b2da64e0d0b"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.232816,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave the same in practice: one undo step per input line, `airedAt` and `nextId` preserved, sensible cursor handling, and a single save per undo. B gets there with less machinery, and its restore action keeps the documented reducer rule that a no-op returns the same state object. Its tests are also more granular, and its report describes stronger verification. A encapsulates the history more cleanly in its own module, but adds a `History` interface and an `unrecorded` command flag that only one command uses.",
+        "a_issues": [
+          "`segments_restored` always returns a new state object, which departs from the documented reducer rule, although the current flow never triggers a no-op restore",
+          "The `unrecorded` flag on `Command` serves only `undo` and is slightly confusing, since `show`, `select` and `help` are also never recorded but do not set it",
+          "Adds a separate module and a `History` interface around what is essentially an array push and pop",
+          "The main multi-step test covers all commands in one loop, so a failure is harder to pin to a specific command"
+        ],
+        "b_issues": [
+          "`session.ts` special-cases the command name with `name !== \"undo\"`, though a comment explains why",
+          "Exposes a mutable `changes` array on `Editor`, with pushing in `session.ts` and popping in `commands.ts`, so the history logic is split across two files",
+          "Adds the `Change` type and selection logic to the already large `commands.ts`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.228384,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave almost identically: one undo per input line, `airedAt` and `nextId` preserved, the same cursor logic, and a single save per undo. A honours the documented reducer contract by returning the same state object when a restore changes nothing, and its tests are more granular, with one named case per command. B encapsulates history more cleanly in its own module, but adds more structure (a factory, an interface and an `unrecorded` flag) and its restore action always returns a new state. The gap is small and either would be safe to merge.",
+        "a_issues": [
+          "`session.ts` special-cases the command by name (`name !== \"undo\"`) instead of using a property of the command",
+          "The mutable `changes` array is exposed on `Editor`, pushed in `session.ts` and popped in `commands.ts`, so history handling is split across two files",
+          "The report is somewhat long"
+        ],
+        "b_issues": [
+          "The `segments_restored` reducer case always returns a new state object, which departs from the documented rule that a no-op action returns the same state (not reachable through the current undo path)",
+          "A new module, a `History` interface and an `unrecorded` command flag used by only one command are more machinery than the feature strictly needs",
+          "The negative flag `unrecorded?: true`, checked as `!command.unrecorded`, is slightly awkward to read",
+          "One test covers all command types in a single sequence, so a failure is harder to locate"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

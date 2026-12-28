@@ -1,0 +1,91 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "6a4d790d093ab9dc",
+    "this-repo": "43f372693c46314a"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.223584,
+      "verdict": {
+        "winner": "B",
+        "margin": "clear",
+        "rationale": "Both changes fix the root cause the same way: daily doses are computed from calendar dates in the owner's zone, EveryHours keeps real hours, and the same bug in RefillPlanner is fixed. They differ on reminders already queued at the wrong time. In A, a post-midnight dose queued an hour early (00:30 now due at 23:30 the evening before) is followed by a second reminder an hour later for the same dose, which A's report admits but the code leaves in place. B maps the queued instant to the nearest scheduled day, so it neither skips nor doubles a dose, and it backs this with broader tests.",
+        "a_issues": [
+          "A daily dose just after midnight that was queued an hour early gets a second reminder one hour later for the same dose, which is risky for medicine; the report discloses this but the code does not fix it",
+          "The floorMod alignment plus while loop in nextDaily takes more effort to follow than a direct day calculation",
+          "No test covers the early-queued case across midnight, a dose moved past midnight by a skipped hour, or the service end to end",
+          "The refill test covers only the clocks moving forward"
+        ],
+        "b_issues": [
+          "The 'subtract time of day, add 12 hours, take the date' trick in scheduledDay is slightly clever and relies on its comment",
+          "The test additions are fairly long, with some overlap between cases",
+          "Refill reminders already queued at the wrong time are not corrected, although the report says so clearly"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21693600000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "clear",
+        "rationale": "Both changes fix the root cause for new doses and refills and keep EveryHours on real hours, but they treat already-queued mistimed doses differently. A maps the previous dose to the nearest scheduled day, so a Melbourne dose queued at 07:00 is followed by 08:00 the next day. B picks the first scheduled time strictly after the previous instant, so that same 07:00 reminder is followed by another full dose reminder at 08:00 the same day, which risks double dosing for the very clinic that complained. B's report wrongly limits this duplicate to doses just after midnight, while A tests both the late and early queue cases.",
+        "a_issues": [
+          "Reminders already queued at the wrong time are not corrected, so each affected course sends one more mistimed message (disclosed in the report)",
+          "The nearest-day arithmetic in scheduledDay (subtract the time, add 12 hours) takes a moment to understand, though the comment explains why it is needed"
+        ],
+        "b_issues": [
+          "A dose queued an hour early (the Melbourne case) gets a second DOSE reminder an hour later on the same day, because nextDaily returns the same day's scheduled time when it is after previous",
+          "The report says the duplicate only affects doses just after midnight, but it affects every daily course whose queued reminder is early",
+          "No test covers a reminder queued an hour early, so the duplicate goes unnoticed",
+          "The floorMod plus while-loop calculation is more complex than adding everyDays to the scheduled day",
+          "Refill is tested only for clocks moving forward, and there is no service-level regression test"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

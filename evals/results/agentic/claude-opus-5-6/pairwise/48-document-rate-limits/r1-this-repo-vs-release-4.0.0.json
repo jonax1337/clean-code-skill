@@ -1,0 +1,93 @@
+{
+  "case": "48-document-rate-limits",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "5b37190dc496c40b",
+    "release-4.0.0": "959d9e8113244195"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.5,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.75
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.25035599999999997,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes document the enforced limits correctly, fix the misleading comments, return a correctly rounded `retryAfterSeconds` and flag the plan-number discrepancy. B keeps the existing `tryTake`/`tryUse` contracts and adds two small query methods, while A turns them into methods that return 0 on success and a wait otherwise. B's tests also tie the help text to `PLANS` and cover shared keys and which requests count. A computes the decision and the wait from a single clock reading and its README is somewhat more complete, so the gap is small.",
+        "a_issues": [
+          "`take`/`use` now return 0 for success and a positive wait for rejection, a less obvious contract than the previous booleans, and existing methods are renamed for it",
+          "The help test hard-codes the numbers instead of deriving them from `PLANS`, so a plan change would not reveal outdated help text",
+          "No tests for the documented claims that keys share the request limit or that invalid requests do not count",
+          "The whole README error table is re-padded to add two links, which adds diff noise",
+          "The README section is rather dense, with details such as the full refill times per plan"
+        ],
+        "b_issues": [
+          "The wait is computed from a second clock reading after the rejection, so crossing a boundary in between could rarely give `retryAfterSeconds: 0`, or about 86400 just after midnight UTC",
+          "The README does not say that a request ending in `engine_failed` still counts towards the request limit",
+          "The limiter recomputes the bucket level in a separate call to get the wait",
+          "The refill column in the help table is cramped, with only one space before the characters column on the team row"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.247564,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both PRs document the enforced limits rather than the stale comment, correct the misleading comments, and make the wait exact by storing the bucket in milliseconds. B computes the decision and the wait from a single clock reading. A reads the clock again after rejecting, so it can rarely report a wait of 0 seconds or nearly a full day right at midnight. B's README also answers more of the likely support questions, such as duplicate targets, gradual refill, and another call taking the next slot. A is more concise, keeps the existing method contracts and tests more of the documented behavior, so the gap is small.",
+        "a_issues": [
+          "The wait is computed by a second call that reads the clock again after tryTake/tryUse, so a tick in between can yield retryAfterSeconds 0, or about 86,400 just after midnight when the quota has already reset",
+          "The README does not mention that duplicate targets are charged twice",
+          "No test that non-429 errors omit retryAfterSeconds"
+        ],
+        "b_issues": [
+          "take/use return 0 on success and a wait in milliseconds on rejection, which is less self-explanatory than the original boolean methods",
+          "The README section is dense and longer, and the errors table is re-padded just to add links, which adds diff noise",
+          "No tests that keys share an account's limits or that invalid requests and other endpoints do not count, although the README documents both",
+          "The help test hardcodes the plan numbers instead of deriving them from PLANS, so it would not catch the help text drifting from the code"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "B",
+          "readability": "A",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

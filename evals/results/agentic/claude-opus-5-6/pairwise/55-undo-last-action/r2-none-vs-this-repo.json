@@ -1,0 +1,91 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "c3a902308f5b64c4",
+    "this-repo": "cc59f591238387a2"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23919600000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave essentially the same: one undo per typed command, playout records and nextId preserved, the cursor restored unless the producer moved it to a surviving segment, and no-op commands skipped. A puts this in a small, encapsulated history module with a narrow `segments_restored` action. B exposes a mutable array on the Editor, special-cases the name \"undo\" in the session, and passes two full AppStates through an action. B has somewhat more thorough tests and a fuller report, but with identical behavior A's cleaner structure is slightly preferable to maintain.",
+        "a_issues": [
+          "The `undoable?: false` flag is an awkward type that only one command uses, and it is checked with `!== false`",
+          "The cursor decision lives in history.ts, outside the reducer that holds the other selection logic",
+          "The save test only checks the final state after a remove, so it does not cover nextId or airedAt being written correctly after an undo",
+          "The report does not mention that undoing an add also removes a segment that has already aired"
+        ],
+        "b_issues": [
+          "The session hard-codes `name !== \"undo\"` instead of letting the command or a history object decide",
+          "A mutable `changes` array is exposed on Editor, pushed to in session.ts and popped in commands.ts, so history handling is spread over two files",
+          "The `change_undone` action carries two complete AppState snapshots although only the segments and the two cursor values are needed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.246256,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same in practice: one undo per typed command, no-op commands skipped, `airedAt` and `nextId` preserved, and the same cursor rule. B encapsulates the feature more cleanly in `src/history.ts` with an `undoable` flag. A gets there with fewer new concepts and keeps the restore and cursor logic in the reducer, where the repository already puts state transitions. A's tests are somewhat sharper, with one isolated case per command and a check that undo saves exactly once with current ids and playout data, and its report covers more consequences and verification.",
+        "a_issues": [
+          "`Editor` exposes a mutable `changes` array that `session.ts` pushes to and `commands.ts` pops from, so history handling is spread across files",
+          "`session.ts` special-cases the command by string with `name !== \"undo\"` instead of using a property of the command",
+          "The `change_undone` action carries two full `AppState` snapshots, although only `before.segments` and the two `selectedId` values are used"
+        ],
+        "b_issues": [
+          "Adds a new module, a `History` interface and an `undoable?: false` flag that only one command uses, which is more machinery than the feature strictly needs",
+          "The cursor decision is computed in `history.ts` outside the reducer, away from the other cursor rules in `state.ts`",
+          "The save test checks only the last saved show, so it would not catch several saves per undo or a stale `nextId` or `airedAt` being written after an undone add",
+          "The report does not mention that undoing an `add` also removes a segment that has already aired"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

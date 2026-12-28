@@ -1,0 +1,90 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e61f4b2da64e0d0b",
+    "release-4.0.0": "a4dc58dce446ccae"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23304,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same in every reachable case: one undo per typed line, no-op lines skipped, `airedAt` and `nextId` preserved, and a sensible cursor rule. A's `segments_restored` case keeps the documented reducer contract of returning the same state object when nothing changes, while B's always returns a new object. A's tests are also a little stronger, checking that an undo saves exactly once and that a null selection is restored. B encapsulates the history better in its own module, but adds an extra interface and a command flag used only by undo, so the overall difference is small.",
+        "a_issues": [
+          "`session.ts` hard-codes `name !== \"undo\"`, coupling the generic dispatcher to one command name",
+          "The history is a mutable `Change[]` exposed on `Editor`, pushed to in `session.ts` and popped in `commands.ts`, so the logic is split across two files",
+          "`commands.ts` takes on history types and selection-restoring logic as well as the command table"
+        ],
+        "b_issues": [
+          "The `segments_restored` reducer case always returns a new object, which breaks the README's rule that an action that changes nothing returns the same state (not reachable through the current undo flow)",
+          "It adds a `History` interface, a factory and a `skipsHistory` flag that only one command uses, which is more structure than the feature strictly needs",
+          "The save test checks only the last saved show, so it would not catch an undo that saves several intermediate states",
+          "No test covers restoring an empty (null) selection"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23069599999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes behave essentially the same: one undo per input line, `airedAt` and `nextId` preserved, no-op commands skipped, and a sensible cursor rule. B does it with less machinery, and its `segments_restored` action honours the documented reducer contract of returning the same state object when nothing changes, which A's does not. A's separate `src/history.ts` is more cohesive, but it adds a factory, an interface and a `skipsHistory` flag used by only one command. B's tests are also slightly stronger, checking that an undo saves exactly once and that a null selection is restored.",
+        "a_issues": [
+          "The `segments_restored` reducer case always returns a new object, against the documented rule that a no-op action returns the same state (not reachable through undo today)",
+          "Adds a `skipsHistory?: true` flag to the Command interface that only `undo` uses",
+          "The save test checks only the last save, so it would not catch undo saving several intermediate states"
+        ],
+        "b_issues": [
+          "Undo logic is split: `session.ts` pushes to a mutable `changes` array exposed on Editor, and `commands.ts` pops from it",
+          "The session special-cases the command by name with `name !== \"undo\"`",
+          "The `Change` type and selection logic add to an already long `commands.ts`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

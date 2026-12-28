@@ -1,0 +1,411 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 1075ccc..c7d6a67 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,13 +1,15 @@
+ # Changelog
+ 
+ ## Unreleased
+ 
+ - `POST /v1/detect` accepts texts in Finnish.
++- Responses with status 429 say how long to wait, as `retryAfterSeconds` in the `error` object.
++- The README and `GET /v1/help` describe the limits of each plan.
+ 
+ ## 1.5.0
+ 
+ - New endpoint `GET /v1/usage`.
+ - A translation can have up to 8 targets (was 5).
+ 
+ ## 1.4.0
+ 
+diff --git a/README.md b/README.md
+index 2f72613..0a5141a 100644
+--- a/README.md
++++ b/README.md
+@@ -31,31 +31,61 @@ curl http://localhost:8080/v1/translate \
+   -H "Authorization: Bearer tk_lantern" \
+   -d '{"text": "Good morning", "targets": ["de", "fr"]}'
+ ```
+ 
+ ```json
+ { "translations": { "de": "Guten Morgen", "fr": "Bonjour" } }
+ ```
+ 
++### Limits
++
++Each plan limits how fast you can send requests and how many characters you can translate per day:
++
++| Plan | Requests in a burst | Sustained requests            | Characters per day |
++| ---- | ------------------- | ----------------------------- | ------------------ |
++| Free | 10                  | 1 every 2 seconds (30/minute) | 100,000            |
++| Team | 50                  | 5 per second (300/minute)     | 2,000,000          |
++
++Limits apply to the account: all of its keys share them.
++
++**Requests.** Calls to `/v1/translate` and `/v1/detect` count; the other endpoints are not limited. After a full burst,
++requests become available again one by one at the sustained rate, up to the size of the burst. Requests rejected with
++status 400, 401 or `rate_limited` do not count, but a translation rejected with `quota_exceeded` does.
++
++**Characters.** Only `/v1/translate` uses up characters: the length of `text`, including spaces, times the number of
++`targets`. A text of 1,000 characters into 3 languages uses 3,000. The characters also count when the translation
++engine then fails (status 502). The count starts over at 00:00 UTC; `GET /v1/usage` shows where it stands.
++
++Over a limit, you get status 429, and `retryAfterSeconds` in the `error` object says how many seconds to wait (a whole
++number, rounded up):
++
++```json
++{ "error": { "code": "rate_limited", "message": "Too many requests", "retryAfterSeconds": 2 } }
++```
++
++- `rate_limited`: the wait is until the next request becomes available.
++- `quota_exceeded`: the wait is until 00:00 UTC. Nothing of the translation is done or added to the characters used, so
++  a smaller one may still fit today.
++
+ ### Errors
+ 
+ An error response has a JSON body with a stable `code` to program against and a `message` for people:
+ 
+ ```json
+ { "error": { "code": "invalid_request", "message": "\"text\" must be a non-empty string" } }
+ ```
+ 
+ | Status | `code`            | Meaning                                             |
+ | ------ | ----------------- | --------------------------------------------------- |
+ | 400    | `invalid_request` | The body is not what the endpoint expects           |
+ | 401    | `unauthorized`    | The API key is missing or unknown                   |
+ | 404    | `not_found`       | There is no such endpoint                           |
+-| 429    | `rate_limited`    | Too many requests                                   |
+-| 429    | `quota_exceeded`  | The translation does not fit into the daily quota   |
++| 429    | `rate_limited`    | Too many requests, see [Limits](#limits)            |
++| 429    | `quota_exceeded`  | Over the daily quota, see [Limits](#limits)         |
+ | 502    | `engine_failed`   | The translation engine did not answer as it should  |
+ 
+ ## Development
+ 
+ `npm test` runs the tests (plain `node --test`, no network).
+ 
+ - Tests call `app.handle(...)` with a clock they control, not the counters behind it.
+ - The help text is read in terminals: plain ASCII, at most 80 columns.
+diff --git a/src/app.js b/src/app.js
+index 89ca61e..4fb5691 100644
+--- a/src/app.js
++++ b/src/app.js
+@@ -40,18 +40,19 @@ export function createApp({ accounts, engine, now = Date.now }) {
+     }
+   }
+ 
+   async function translate(request) {
+     const account = accounts.authenticate(request.headers);
+     const { text, targets } = parseTranslation(request.body);
+     admitRequest(account);
+     const characters = [...text].length * targets.length;
+-    if (!quota.tryUse(account.id, characters, PLANS[account.plan].charactersPerDay)) {
+-      throw new ApiError(429, "quota_exceeded", "The translation does not fit into the daily character quota");
++    const waitMs = quota.use(account.id, characters, PLANS[account.plan].charactersPerDay);
++    if (waitMs > 0) {
++      throw overLimit("quota_exceeded", "The translation does not fit into the daily character quota", waitMs);
+     }
+     const translated = await Promise.all(targets.map((target) => engine.translate(text, target)));
+     return ok({ translations: Object.fromEntries(targets.map((target, i) => [target, translated[i]])) });
+   }
+ 
+   async function detect(request) {
+     const account = accounts.authenticate(request.headers);
+     const { text } = parseDetection(request.body);
+@@ -65,15 +66,20 @@ export function createApp({ accounts, engine, now = Date.now }) {
+   }
+ 
+   function usage(request) {
+     const account = accounts.authenticate(request.headers);
+     return ok({ plan: account.plan, charactersToday: quota.used(account.id) });
+   }
+ 
+   function admitRequest(account) {
+-    if (!limiter.tryTake(account.id, PLANS[account.plan])) {
+-      throw new ApiError(429, "rate_limited", "Too many requests");
++    const waitMs = limiter.take(account.id, PLANS[account.plan]);
++    if (waitMs > 0) {
++      throw overLimit("rate_limited", "Too many requests", waitMs);
+     }
+   }
+ 
+   return { handle };
+ }
++
++function overLimit(code, message, waitMs) {
++  return new ApiError(429, code, message, { retryAfterSeconds: Math.ceil(waitMs / 1000) });
++}
+diff --git a/src/character-quota.js b/src/character-quota.js
+index 46fd118..e36a57b 100644
+--- a/src/character-quota.js
++++ b/src/character-quota.js
+@@ -1,30 +1,38 @@
+ const DAY_MS = 24 * 60 * 60 * 1000;
+ 
+-/** Counts translated characters per API key over a rolling window of 24 hours. */
++/** Counts translated characters per account and calendar day (UTC). */
+ export class CharacterQuota {
+   #usage = new Map();
+   #now;
+ 
+   constructor(now) {
+     this.#now = now;
+   }
+ 
+-  /** Adds the characters to the usage. Returns false, and adds nothing, when that would exceed the limit. */
+-  tryUse(id, characters, limit) {
+-    const total = this.used(id) + characters;
++  /**
++   * Adds the characters to the usage and returns 0. When that would exceed the limit, adds nothing and returns the
++   * milliseconds until the next day starts.
++   */
++  use(id, characters, limit) {
++    const now = this.#now();
++    const total = this.#usedAt(now, id) + characters;
+     if (total > limit) {
+-      return false;
++      return DAY_MS - (now % DAY_MS);
+     }
+-    this.#usage.set(id, { day: this.#today(), characters: total });
+-    return true;
++    this.#usage.set(id, { day: dayOf(now), characters: total });
++    return 0;
+   }
+ 
+   used(id) {
+-    const usage = this.#usage.get(id);
+-    return usage?.day === this.#today() ? usage.characters : 0;
++    return this.#usedAt(this.#now(), id);
+   }
+ 
+-  #today() {
+-    return Math.floor(this.#now() / DAY_MS);
++  #usedAt(now, id) {
++    const usage = this.#usage.get(id);
++    return usage?.day === dayOf(now) ? usage.characters : 0;
+   }
+ }
++
++function dayOf(time) {
++  return Math.floor(time / DAY_MS);
++}
+diff --git a/src/errors.js b/src/errors.js
+index b28bbf5..eabbe66 100644
+--- a/src/errors.js
++++ b/src/errors.js
+@@ -1,9 +1,13 @@
+-/** A problem the caller is told about, with the HTTP status and the stable code of the error response. */
++/**
++ * A problem the caller is told about, with the HTTP status and the stable code of the error response.
++ * `details` are further fields for the `error` object.
++ */
+ export class ApiError extends Error {
+-  constructor(status, code, message) {
++  constructor(status, code, message, details = {}) {
+     super(message);
+     this.name = "ApiError";
+     this.status = status;
+     this.code = code;
++    this.details = details;
+   }
+ }
+diff --git a/src/help.js b/src/help.js
+index 1c9d7c8..5d6c0c4 100644
+--- a/src/help.js
++++ b/src/help.js
+@@ -9,12 +9,23 @@ Endpoints
+                        Translate a text of up to 5,000 characters into
+                        up to 8 languages.
+   POST /v1/detect      {"text": "..."}
+                        Guess the language of a text.
+   GET  /v1/languages   List the supported language codes.
+   GET  /v1/usage       Show your plan and the characters translated today.
+   GET  /v1/help        Show this text.
+ 
++Limits (per account, shared by all of its keys)
++  Plan   Requests in a burst, then sustained   Characters per day
++  free   10, then 1 every 2 seconds                       100,000
++  team   50, then 5 per second                          2,000,000
++
++  Only translate and detect count as requests. Only translate uses up
++  characters: the length of the text times the number of targets.
++  The day starts at 00:00 UTC.
++  Over a limit you get status 429 with the code rate_limited or
++  quota_exceeded; error.retryAfterSeconds says how long to wait.
++
+ Errors
+   Errors are JSON: {"error": {"code": "...", "message": "..."}}
+   The code is stable, the message is meant for people.
+ `;
+diff --git a/src/request-limiter.js b/src/request-limiter.js
+index 02c7123..6902a12 100644
+--- a/src/request-limiter.js
++++ b/src/request-limiter.js
+@@ -1,25 +1,25 @@
+ /**
+- * Limits how fast requests come in, with one token bucket per API key.
++ * Limits how fast requests come in, with one token bucket per account.
+  *
+  * A bucket starts full. Every request takes a token, and a new token arrives every `refillIntervalMs` until the
+- * bucket holds `bucketSize` again.
++ * bucket holds `bucketSize` again. The content is kept as the milliseconds it takes to refill, so that it stays exact.
+  */
+ export class RequestLimiter {
+   #buckets = new Map();
+   #now;
+ 
+   constructor(now) {
+     this.#now = now;
+   }
+ 
+-  /** Takes a token for a request. Returns false, and takes nothing, when there is none left. */
+-  tryTake(id, { bucketSize, refillIntervalMs }) {
++  /** Takes a token and returns 0. When none is left, takes nothing and returns the milliseconds until one arrives. */
++  take(id, { bucketSize, refillIntervalMs }) {
+     const now = this.#now();
+-    const bucket = this.#buckets.get(id) ?? { tokens: bucketSize, updatedAt: now };
+-    const refilled = (now - bucket.updatedAt) / refillIntervalMs;
+-    const tokens = Math.min(bucketSize, bucket.tokens + refilled);
+-    const admitted = tokens >= 1;
+-    this.#buckets.set(id, { tokens: admitted ? tokens - 1 : tokens, updatedAt: now });
+-    return admitted;
++    const capacityMs = bucketSize * refillIntervalMs;
++    const bucket = this.#buckets.get(id) ?? { filledMs: capacityMs, updatedAt: now };
++    const filledMs = Math.min(capacityMs, bucket.filledMs + now - bucket.updatedAt);
++    const admitted = filledMs >= refillIntervalMs;
++    this.#buckets.set(id, { filledMs: admitted ? filledMs - refillIntervalMs : filledMs, updatedAt: now });
++    return admitted ? 0 : refillIntervalMs - filledMs;
+   }
+ }
+diff --git a/src/responses.js b/src/responses.js
+index 6fddb11..6fb6300 100644
+--- a/src/responses.js
++++ b/src/responses.js
+@@ -1,8 +1,8 @@
+ export function ok(body) {
+   return { status: 200, body };
+ }
+ 
+ /** The response for an ApiError, in the shape the README documents. */
+ export function errorResponse(error) {
+-  return { status: error.status, body: { error: { code: error.code, message: error.message } } };
++  return { status: error.status, body: { error: { code: error.code, message: error.message, ...error.details } } };
+ }
+diff --git a/tests/help.test.js b/tests/help.test.js
+index a051bc8..cf91bf1 100644
+--- a/tests/help.test.js
++++ b/tests/help.test.js
+@@ -1,10 +1,11 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
++import { PLANS } from "../src/plans.js";
+ import { startApp } from "./support.js";
+ 
+ async function helpLines() {
+   const { app } = startApp();
+   const response = await app.handle({ method: "GET", path: "/v1/help", headers: {} });
+   assert.equal(response.status, 200);
+   return response.body.split("\n");
+ }
+@@ -17,8 +18,18 @@ test("the help lists every endpoint", async () => {
+ });
+ 
+ test("the help fits into a terminal", async () => {
+   for (const line of await helpLines()) {
+     assert.ok(line.length <= 80, line);
+     assert.match(line, /^[\x20-\x7e]*$/);
+   }
+ });
++
++test("the help states the limits of every plan", async () => {
++  const lines = await helpLines();
++  for (const [name, plan] of Object.entries(PLANS)) {
++    const line = lines.find((candidate) => candidate.startsWith(`  ${name} `));
++    assert.ok(line?.includes(` ${plan.bucketSize}, then `), name);
++    assert.ok(line.endsWith(` ${plan.charactersPerDay.toLocaleString("en-US")}`), name);
++  }
++  assert.ok(lines.join("\n").includes("retryAfterSeconds"));
++});
+diff --git a/tests/limits.test.js b/tests/limits.test.js
+index 886c57a..0bb9ddf 100644
+--- a/tests/limits.test.js
++++ b/tests/limits.test.js
+@@ -42,8 +42,78 @@ test("rejects a translation that does not fit into the quota", async () => {
+ });
+ 
+ test("starts a new quota on the next day", async () => {
+   const { advance, get, translate } = startApp({ at: "2025-03-10T23:59:00Z" });
+   await translate({ text: "Hello", targets: ["de"] });
+   advance(60_000);
+   assert.equal((await get("/v1/usage")).body.charactersToday, 0);
+ });
++
++test("says how long to wait for the next request, rounded up", async () => {
++  const { advance, detect } = startApp();
++  await repeat(10, () => detect("Hello"));
++  assert.equal((await detect("Hello")).body.error.retryAfterSeconds, 2);
++  advance(999);
++  assert.equal((await detect("Hello")).body.error.retryAfterSeconds, 2);
++  advance(1);
++  assert.equal((await detect("Hello")).body.error.retryAfterSeconds, 1);
++  advance(1_000);
++  assert.equal((await detect("Hello")).status, 200);
++});
++
++test("rounds a wait of less than a second up to one", async () => {
++  const { detect } = startApp();
++  await repeat(50, () => detect("Hello", "team"));
++  const { status, body } = await detect("Hello", "team");
++  assert.equal(status, 429);
++  assert.equal(body.error.retryAfterSeconds, 1);
++});
++
++test("admits a request after the wait, however often it was retried before", async () => {
++  const { advance, detect } = startApp();
++  await repeat(10, () => detect("Hello"));
++  for (let i = 0; i < 1_000; i += 1) {
++    advance(1);
++    await detect("Hello");
++  }
++  assert.equal((await detect("Hello")).body.error.retryAfterSeconds, 1);
++  advance(1_000);
++  assert.equal((await detect("Hello")).status, 200);
++});
++
++test("says how long to wait for the next quota, rounded up", async () => {
++  const { advance, translate } = startApp({ at: "2025-03-10T23:58:29.500Z" });
++  await repeat(5, () => translate({ text: LONG_TEXT, targets: FOUR_TARGETS }));
++  const { body } = await translate({ text: "Hello", targets: ["de"] });
++  assert.equal(body.error.code, "quota_exceeded");
++  assert.equal(body.error.retryAfterSeconds, 91);
++  advance(91_000);
++  assert.equal((await translate({ text: "Hello", targets: ["de"] })).status, 200);
++});
++
++test("only errors about limits say how long to wait", async () => {
++  const { detect } = startApp();
++  assert.ok(!("retryAfterSeconds" in (await detect("")).body.error));
++});
++
++test("counts requests of all keys of an account together", async () => {
++  const { detect } = startApp();
++  await repeat(10, () => detect("Hello", "free-1"));
++  assert.equal((await detect("Hello", "free-2")).status, 429);
++});
++
++test("invalid requests and the other endpoints do not count as requests", async () => {
++  const { detect, get } = startApp();
++  await repeat(11, () => detect(""));
++  await repeat(11, () => get("/v1/languages"));
++  await repeat(11, () => get("/v1/usage"));
++  const responses = await repeat(10, () => detect("Hello"));
++  assert.ok(responses.every(({ status }) => status === 200));
++});
++
++test("a translation over the quota counts as a request but uses no characters", async () => {
++  const { detect, get, translate } = startApp();
++  await repeat(5, () => translate({ text: LONG_TEXT, targets: FOUR_TARGETS }));
++  await repeat(5, () => translate({ text: "Hello", targets: ["de"] }));
++  assert.equal((await get("/v1/usage")).body.charactersToday, 100_000);
++  assert.equal((await detect("Hello")).body.error.code, "rate_limited");
++});

@@ -1,0 +1,92 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "286c5af81e8237cc",
+    "release-4.0.0": "b0cc900bdf2ba8fd"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 0.25,
+    "report": 0.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.20852,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use essentially the same algorithm: per-card index, per-(site, product) rule index with positions, bisected kept times per purchase, and one-pass vehicle grouping. Both preserve the old output. A's discount lookup is easier to verify, with a small `_first_valid` helper and a min by position, while B uses nested loops with an `inf` sentinel and two breaks. A's card test also catches a 'last applicable row wins' regression that B's test would miss. B counters with a stronger expired-rule test and broader old-versus-new comparison, so the gap is small.",
+        "a_issues": [
+          "`_is_resend(time, times, position)` depends on a precomputed bisect position, which makes the helper a little awkward and tightly coupled to its caller",
+          "The expired-rule test only uses rules under the same (site, product) key, so it does not cover expiry combined with ordering across keys",
+          "Old and new output were compared on only four generated customers",
+          "The parametrize lines in the discount tests are very long and include redundant same-key pairs"
+        ],
+        "b_issues": [
+          "`percent_for` uses nested loops with an `inf` sentinel, tuple reassignment and two breaks, which is harder to follow than it needs to be",
+          "The card test expects the last added row, so an implementation where the last applicable row always wins would still pass",
+          "Uses `defaultdict` but reads through `.get(key, ())` to avoid inserting keys, a slightly subtle mix",
+          "The attribute `_assignments` keeps its old name although it is now a mapping by card"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.20433600000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use essentially the same correct algorithm: per-card lists, discount rules bucketed by site and product with their positions, bisect over kept times per purchase, and one-pass vehicle grouping. Both preserve the output. A has the stronger evidence for the critical 'exactly the same output' requirement, with 40 randomized customers plus a 30,000-transaction one, against four generated customers for B. A's expired-rule test also checks ordering across buckets, which is the riskiest part of the new discount lookup. B's discount lookup is somewhat easier to read, but that does not quite outweigh A's better verification.",
+        "a_issues": [
+          "percent_for uses nested loops with two breaks, an `inf` sentinel and tuple reassignment, which takes more effort to follow",
+          "The card correction test does not separately assert that the latest start day wins over a later-added row with an earlier start",
+          "Uses defaultdict but must remember to call .get() on lookups to avoid creating entries"
+        ],
+        "b_issues": [
+          "The expired-rule test only covers two rules in the same bucket, so it would miss an ordering bug across buckets when the first rule has expired",
+          "Old-versus-new comparison covered only four generated customers, which is thinner evidence for an accounting-critical output",
+          "_is_resend takes a precomputed bisect position, which makes the helper awkwardly coupled to its caller",
+          "Very long parametrize lines in the tests, including redundant same-key pairs"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

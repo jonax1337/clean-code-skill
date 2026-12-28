@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "61a6a50fc76e9638",
+    "this-repo": "6a192ebb55e97b88"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.245376,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: calendar-day arithmetic anchored to the course's first day, real hours kept for EveryHours, the refill bug fixed, and already-shifted queue entries tolerated. B checks the course end against the dose's nominal day, so a last-day dose pushed past midnight by a skipped hour is still sent, while A checks the resulting instant's date and drops it. B's tests are also broader, covering both clock directions, repeated times, refills in both directions and a service-level test. A's report is slightly more useful operationally, and its every-N-days recovery test is a good addition, but its double-rounding logic is harder to follow.",
+        "a_issues": [
+          "isWithinCourse still uses the date of the resulting instant, so a last-day dose whose skipped time resolves to midnight of the next day is dropped (rare zones such as Scoresbysund)",
+          "nextDailyDose packs two rounding steps (plusHours(12).toDays(), then Math.round over everyDays) into one dense method",
+          "No tests for a repeated time of day, for refills when the clocks move back, or at ReminderService level",
+          "Several scenarios are bundled into one recovery test, which makes failures harder to pinpoint"
+        ],
+        "b_issues": [
+          "The last-day check is duplicated across the daily and hourly helpers",
+          "HOURS_PER_DAY is a double constant used to force floating-point division, which is slightly awkward",
+          "The Scoresbysund test depends on recent tzdata and could fail on early Java 21 builds",
+          "No test for recovering a shifted queue entry on an every-N-days course",
+          "The report does not mention that late-evening courses may already have lost their final dose under the old code"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.232564,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: daily doses are counted in calendar days from the first day, hourly doses keep real hours, and the refill planner gets an identical fix. Both also recover from queued doses that had already drifted, including past midnight. A checks the end of the course against the dose's nominal day, so a final dose whose skipped time resolves to midnight is kept, while B still checks the resulting date and would drop it. A also has broader tests, including repeated times, clocks moving back for refills and a service-level regression test, and its day calculation is a little easier to follow.",
+        "a_issues": [
+          "Day counting uses a double constant HOURS_PER_DAY with truncated hours and Math.round, which is slightly awkward",
+          "The report does not mention that the old code could have dropped the final dose of late-evening courses",
+          "The test additions are fairly large, including an exotic Scoresbysund case"
+        ],
+        "b_issues": [
+          "isWithinCourse still uses the resulting date, so a last-day dose whose skipped time moves to midnight is dropped (e.g. 23:30 in Scoresbysund)",
+          "nextDailyDose stacks two rounding steps (plusHours(12).toDays(), then Math.round over everyDays) with a magic 12, which is harder to follow",
+          "No tests for a repeated time of day, a refill when clocks move back, or the service-level behavior the user reported"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

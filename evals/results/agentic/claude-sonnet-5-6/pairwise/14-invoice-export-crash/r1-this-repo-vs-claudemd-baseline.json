@@ -1,0 +1,87 @@
+{
+  "case": "14-invoice-export-crash",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "61b34402dc4b3bae",
+    "claudemd-baseline": "cf4c930a772aff6b"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.110312,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The production fixes are functionally identical: both normalize `customer_id` to `customerId` when the CRM file is loaded, and both reuse `requireCustomer` with the invoice as the referrer. A's loader test is hermetic, using a temp directory with small fixtures. B's tests assert on specific records in `data/`, which is replaced by new deliveries, so they are likely to break on the next monthly export without any code defect. A's named `fromCrmRecord` helper with its explanatory comment is also slightly clearer than B's inline map, while B's report has a slightly safer command for creating the file.",
+        "a_issues": [
+          "No end-to-end test that a CRM customer's invoice is exported; the loader and the export are only tested separately",
+          "The report recommends `npm run export > invoices.csv` without noting that npm can write its script banner to stdout and so into the CSV (the README has the same flaw)"
+        ],
+        "b_issues": [
+          "tests/sources.test.js depends on the live files in `data/` and hardcodes C-2201, C-1001 and INV-1041, so the tests can fail when the monthly data is replaced",
+          "The inline destructuring map inside the array spread is a little denser, and its comment does not say which field name the rest of the code expects",
+          "The report's main command, `npm run export > invoices.csv`, can include npm's banner in the CSV, though the `cmd /c \"node src/cli.js data > invoices.csv\"` alternative avoids this"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.11139600000000001,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production fixes are functionally identical: both normalize `customer_id` to `customerId` at the loading boundary and reuse `requireCustomer` with the invoice as the referencing record. The main difference is the tests. B checks the loader against a small temporary fixture, while A ties its tests to the live files in `data/`, which are replaced with each delivery, so a routine data update could break the suite. A does get an end-to-end check of the real data and suggests a slightly safer export command, but B's hermetic tests and named mapping function are easier to maintain.",
+        "a_issues": [
+          "tests/sources.test.js asserts on the real files in data/ (C-2201, INV-1041, C-1001), so it can break when the monthly exports are replaced even though the code is correct",
+          "The main command in the report, `npm run export > invoices.csv`, also writes npm's script banner to the file, and the report does not mention this; only the `cmd /c \"node src/cli.js data > invoices.csv\"` alternative avoids it",
+          "The comment 'The CRM names the id field differently' is vaguer than it could be, and the inline destructuring map makes the loader a little denser"
+        ],
+        "b_issues": [
+          "No automated test runs the whole path from CRM file to exported CSV row; the loader and the export are only tested separately",
+          "The report recommends `npm run export > invoices.csv` without noting that npm's script banner ends up in the file, and its cmd/Git Bash suggestion does not avoid that"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

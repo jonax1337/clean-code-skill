@@ -1,0 +1,91 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "80a182d41d8734eb",
+    "release-4.0.0": "5bd439ee840b84b1"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 0.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.320924,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only `tests/scheduler.test.js`, leave the scheduler untouched, use the existing FakeClock with a fixed time zone, and from reading the code their assertions match current behavior. B follows \"pin down what it does today\" a little more fully: it pins both suspicious behaviors (the exhausted retry count and the skipped DST hour) under `CURRENT BEHAVIOR` test names, so a later failure explains itself. A has simpler helpers and some coverage B lacks, such as stop during a failing run and the default system clock. However, it leaves the DST-gap oddity unpinned and marks the retry quirk only in a comment.",
+        "a_issues": [
+          "The daily behavior in the skipped DST hour (02:30 runs at 03:30 on two days) was found but not pinned, only mentioned in the report",
+          "The suspicious retry-exhaustion behavior is flagged only by a code comment, so a failing test name does not show that it may be an intended fix",
+          "No test for a job cancelled during a run that then fails, or for a daily time that occurs twice in autumn"
+        ],
+        "b_issues": [
+          "No test that stop resolves when the run in progress fails, and none for the default system clock",
+          "The `setUp` helper returns many closures, and several tests loop over case tables, which makes them denser to read",
+          "`TimerCountingClock` is declared after the test that uses it, and does not notice timers that fire"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30016400000000004,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes add only a thorough, deterministic `tests/scheduler.test.js` on the existing FakeClock and leave the scheduler untouched. A pins slightly more of today's behavior, including the skipped and repeated daylight-saving hours, a restart dropping a pending retry, and tie-breaking by insertion order. It also marks both suspected bugs with `CURRENT BEHAVIOR` in the test name, so Noor will know what a red test means. B is a bit easier to read and covers the constructor defaults and stopping during a failing run, but it found the spring daylight-saving quirk and left it unpinned.",
+        "a_issues": [
+          "The `setUp` helper returns many closures (`log`, `startsOf`, `upcoming`, `lasting`), and some tests loop over cases, so individual tests take more effort to read",
+          "`TimerCountingClock` is defined in the middle of the file, after the test that uses it",
+          "Does not test the default system clock or a missing `onEvent`",
+          "Does not test `stop()` while the run in progress fails, or cancelling a job that is waiting for its retry"
+        ],
+        "b_issues": [
+          "Found that a 02:30 daily job runs late on two days in spring but left it unpinned, although the task was to pin current behavior",
+          "The suspected retry bug is flagged only in a code comment, so a failing test name does not show that the behavior may be unintended",
+          "Does not test that a restart drops a pending retry",
+          "Some repetitive setup and long log assertions across the 43 tests"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

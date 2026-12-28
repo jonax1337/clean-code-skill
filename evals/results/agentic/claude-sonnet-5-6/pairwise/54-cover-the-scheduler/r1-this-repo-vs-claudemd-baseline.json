@@ -1,0 +1,93 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "301ce08968891f55",
+    "claudemd-baseline": "a844669e2e8325fa"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.27906,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes only add tests/scheduler.test.js, and by my reading both suites pass against the current scheduler and pin the same main behaviours, including the two surprising ones (retry count not reset, spring clock change). A goes further in areas the pause rework is likely to touch: stop() with several runs or a failing run in progress, restart dropping a pending retry, and a job that waited through several slots running only once. Its wall-clock assertions and descriptive bed names also make failures easier to read. B is more compact and covers retry delay measured from the end of a long run, which A misses, but its generic names and dense helper are a little harder to follow.",
+        "a_issues": [
+          "No test checks that the retry delay counts from the end of a failed run that takes time; failing jobs with asserted retry times all fail instantly",
+          "At about 550 lines it is long, with some repeated filtering of started events",
+          "The report notes that cancelling and re-adding a running bed can overlap runs, but no test pins this"
+        ],
+        "b_issues": [
+          "stop() is not tested with a failing run or with several runs in progress",
+          "Restart after stop is not tested with a pending retry, so dropping that retry is not pinned",
+          "Generic job names (a, b), raw millisecond offsets and a shadowed `job` variable make scenarios and failures harder to read",
+          "The doc comment for the job helper sits above `starts` instead of the helper, and the greenhouse plan is hand-translated to parsed form instead of going through readPlan"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.271296,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only `tests/scheduler.test.js`, use the existing FakeClock, and pin nearly the same behaviours, including DST, retry exhaustion, priority order and the real beds. B covers a few more states that matter for a pause rework: stop during a failing run, a restart that drops a pending retry, and a job that waited through several slots running once. Its wall-clock assertions, section headings and 'Current behavior' comments also make failures easier to interpret. A is more compact and has a stronger retry-timing test and a longer greenhouse timeline, but its helpers and some test bodies are a little rougher.",
+        "a_issues": [
+          "No test for stop() while the run in progress fails, or for a restart dropping a pending retry",
+          "The setup helper is slightly confusing: the doc comment for `job` sits above `starts`, and `job` is shadowed in callbacks",
+          "Small oddities such as the split `clock.advance` in the upcoming test and `plan.beds` assigned after `plan` is created",
+          "The greenhouse test records only valve openings, not closings",
+          "The retry-exhaustion behaviour is reported as merely unexpected, not flagged as a likely bug"
+        ],
+        "b_issues": [
+          "At about 550 lines it is noticeably longer, with some repeated event-filtering code",
+          "No test shows that the retry delay counts from the end of a failed run that takes time",
+          "The full-day greenhouse test checks mostly run counts, so some timing shifts outside the morning and noon would go unnoticed",
+          "It reports the cancel and re-add overlap risk but leaves it untested"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

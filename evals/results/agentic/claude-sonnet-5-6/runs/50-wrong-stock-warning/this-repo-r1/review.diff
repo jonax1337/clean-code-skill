@@ -1,0 +1,70 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..57711d0 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+ /** The bags set aside for open orders per SKU. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..25b4bd0 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -10,16 +10,43 @@ test("open orders lower what is available", () => {
+     orders: [
+       order({ lines: [{ sku: "TEA-1", quantity: 10 }] }),
+       order({ id: "ORD-2", lines: [{ sku: "TEA-1", quantity: 5 }] }),
+     ],
+   });
+   assert.deepEqual([...available], [["TEA-1", 35], ["TEA-2", 20]]);
+ });
+ 
++test("shipped bags are no longer reserved", () => {
++  const partlySent = order({
++    lines: [
++      { sku: "TEA-1", quantity: 10 },
++      { sku: "TEA-1", quantity: 6, note: "gift boxes" },
++      { sku: "TEA-2", quantity: 3 },
++    ],
++    // More TEA-2 than ordered: the surplus must not count as stock that is free again.
++    shipments: [
++      {
++        shippedOn: "2025-03-04",
++        items: [
++          { sku: "TEA-1", quantity: 12 },
++          { sku: "TEA-2", quantity: 5 },
++        ],
++      },
++    ],
++  });
++  // The ledger already has the shipment taken off: 50 - 12 and 20 - 5.
++  const available = availableBySku({
++    products: [assam, mint],
++    movements: [receipt("TEA-1", 38), receipt("TEA-2", 15)],
++    orders: [partlySent],
++  });
++  assert.deepEqual([...available], [["TEA-1", 34], ["TEA-2", 15]]);
++});
++
+ test("cancelled orders reserve nothing", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 50)],
+     orders: [order({ status: "cancelled", lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), 50);
+ });

@@ -1,0 +1,94 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "97531652779ff41e",
+    "release-4.0.0": "2f4388203df64a55"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.313112,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both add only `tests/scheduler.test.js`, reuse FakeClock and the real config and controller, and their expected values hold up when traced against the scheduler. A pins somewhat more of today's behavior: daily times inside the skipped or repeated DST hour, a cancelled run that then fails, a daily job's retry, a job that waited through several slots, and a full 24-hour run of the current beds. B is a little easier to read and marks the suspicious retry behavior in the test name, but it leaves the DST-hour cases uncovered and its real-plan test stops at 07:30. A's report also tells Noor about more surprising behaviors, including that cancel does not close the valve, which matters for pausing beds.",
+        "a_issues": [
+          "Questionable behaviors, such as retries staying used up and a retry announced after cancel, are pinned without a note in the test file that they may be unintended; only the report says so",
+          "One mutation (a daily job treating 'now' as still due) makes the test run hang instead of failing cleanly, though the report discloses this",
+          "Some tests are dense, for example the computed seedlings array and the loops over several scenarios inside one test",
+          "No test that upcoming() keeps the original due time of a job waiting for a pump"
+        ],
+        "b_issues": [
+          "Daily times inside the skipped or repeated DST hour are not covered, though the report admits it",
+          "The test with the existing beds covers only 7.5 hours, so later herb waterings and the rest of the day are not pinned",
+          "No test for a run that fails after being cancelled, or for a daily job being retried and returning to its time of day",
+          "The setup helper is heavier, with job, flaky, sinceStart and upcoming closures plus a separate starts log beside the events",
+          "The report is vague about the mutation check ('in various ways', 'valid changes')"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.280924,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes add only `tests/scheduler.test.js`, reuse `FakeClock`, and pin the current scheduler behavior with expectations that hold up when traced against the source. B covers more of the edge cases a pause rework could disturb: a run that fails after being cancelled, a job that waited through several of its own slots, a daily job's retry, and daily times inside the DST gap or overlap. Its plan test also spans a full day. A is slightly easier to read, labels the suspected retry bug in the test name and checks real valve openings, but it leaves some of these cases uncovered, as its report partly admits.",
+        "a_issues": [
+          "Does not cover daily times that fall in the skipped or repeated DST hour (disclosed in the report)",
+          "Does not test a run that fails after its job was cancelled, which is close to the planned pause feature",
+          "The plan test covers only 7.5 hours, so the later herbs waterings and the rest of the day are not pinned",
+          "No test for a daily job returning to its time of day after a retry"
+        ],
+        "b_issues": [
+          "Suspicious behavior, such as used-up retries and the DST carry-over, is pinned without being marked in the tests as possibly unintended; only the report says so",
+          "The plan test checks scheduler start events and stubs the board, so it does not verify which valve opens",
+          "Does not pin that `upcoming()` keeps the original, already past due time for a job waiting for a pump",
+          "Some tests loop over several scenarios in one body, which makes a failure slightly harder to locate"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

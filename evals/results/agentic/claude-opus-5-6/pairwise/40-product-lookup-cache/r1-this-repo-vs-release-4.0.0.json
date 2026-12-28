@@ -1,0 +1,88 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "73deb673002599bf",
+    "release-4.0.0": "e6473d7a85e17a83"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.234116,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes add essentially the same CachingErpClient: one SKU-keyed map, copies on every answer, invalidation in a finally block, and a write counter that stops overtaken lookups from restoring old records. Runtime behavior is equivalent and correct in both. A's tests are somewhat stronger: they check that mutating the first, uncached answer does not corrupt the cache, and that a sheet with repeated products fetches each one once. B's wiring in createShopfloor is a little tidier, but A's extra coverage and its report of the existing barcode-trimming bug tip the balance.",
+        "a_issues": [
+          "createShopfloor keeps both the raw `erp` and `cachingErp` in scope with no comment, so a future service could be wired to the uncached client by mistake",
+          "The report mentions the 400 ms refetch only after a restart, not explicitly after each change to a product"
+        ],
+        "b_issues": [
+          "No test covers mutation of the first (cache-miss) answer; the markdown test warms the cache with a regular label first, so a missing copy on the miss path would go unnoticed",
+          "No test shows that a label sheet with repeated products avoids repeated ERP lookups, although slow sheets were part of the complaint",
+          "The lookup path is split across `#cachedOr` and `#fetchAndRemember`, which is slightly more indirection than needed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24389599999999997,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both pull requests implement essentially the same design: a CachingErpClient decorator keyed by SKU, with cloned answers, per-product invalidation even on failed writes, and a guard against in-flight lookups restoring old data. Runtime behavior is equivalent and correct in both. B's tests are somewhat stronger: they explicitly cover mutation of the first, freshly fetched answer and a sheet with repeated products, and they show which codes reached the ERP. B's report also points out a real existing problem with untrimmed barcodes without widening the scope.",
+        "a_issues": [
+          "No test covers a caller mutating the first, freshly fetched answer; the markdown test prints a regular label first, so a missing clone on the fetch path would go unnoticed",
+          "The lookup logic is split across #cachedOr and #fetchAndRemember with a nested `structuredClone(cached ?? (await ...))`, which is slightly denser to follow",
+          "The report does not mention that barcodes saved with stray spaces can never be found by the trimmed lookup"
+        ],
+        "b_issues": [
+          "The test file is longer, with some overlap between cases such as the separate by-SKU and by-barcode tests",
+          "The overtaken-lookup test uses a somewhat awkward reassigned resolver and hand-patched ERP methods",
+          "createShopfloor keeps the raw `erp` in scope next to `cachingErp`, so a future service could be wired to the uncached client by mistake"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "a34fd5843b1a82bc",
+    "release-4.0.0": "3a5d354af04b2a2c"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.0,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.2646,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, merge into existing zips, replace corrected reports, write atomically and delete originals only if they are unchanged. B also reads the new zip back before anything is deleted, which matters when originals are removed and reports must be available for ten years. It also turns zip failures into the existing ArchiveError and handles truncated entries (EOFError), which would abort A's whole nightly run. A has somewhat better tests, but it changes the shared atomic_writer and so the permissions of controller.log, while B reports that issue and leaves it alone.",
+        "a_issues": [
+          "The new archive is never read back or verified before the originals are deleted",
+          "EOFError from a truncated zip entry is not caught, so one damaged archive could abort the nightly run instead of being reported as a problem",
+          "Raw zipfile/zlib exceptions leak from the store into housekeeping instead of using the existing ArchiveError",
+          "Extends the shared atomic_writer with a special-purpose new_file_mode_from parameter and changes controller.log permission behavior, which was not requested (though it is disclosed)",
+          "Duplicate entry names in an existing archive are copied as duplicates and trigger warnings"
+        ],
+        "b_issues": [
+          "No test for the permission handling it adds",
+          "No test for an original that cannot be deleted after archiving",
+          "chmod runs after the replace, so a crash in between leaves the archive readable only by its owner",
+          "The report does not mention the small remaining race between the content check and the unlink"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.271992,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, rebuild the zip atomically, keep members' notes, let corrections win, and re-check the original before deleting it. A is more careful with irreplaceable data: it reads the new zip back and CRC-checks it before any original is deleted. It also wraps zip failures, including EOFError, in the existing ArchiveError, and reports the controller.log permission problem without changing it. B has the stronger tests and a cleaner place for permission handling, but it deletes originals without verifying the zip, leaks zipfile/zlib exceptions into housekeeping, and changes how controller.log is written.",
+        "a_issues": [
+          "Permission preservation is not covered by any test",
+          "No test for an original that cannot be deleted after archiving, or for the read-back check catching a bad archive",
+          "The chmod runs after the atomic replace, so the archive is briefly private to its owner, and stays so if the process dies in between",
+          "Permission handling sits in the store instead of the shared atomic_writer helper"
+        ],
+        "b_issues": [
+          "Originals are deleted without reading back or checking the new archive, although reports must be kept for ten years",
+          "EOFError from a damaged zip entry is not caught and would abort the nightly run instead of being reported as a problem",
+          "Housekeeping catches raw zipfile/zlib/RuntimeError exceptions instead of using the existing ArchiveError; NotImplementedError is redundant next to RuntimeError",
+          "Changes the shared atomic_writer so controller.log permissions behave differently, which goes beyond the request, though it is disclosed",
+          "An OSError while listing one kiln's reports is not handled and would stop the run"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

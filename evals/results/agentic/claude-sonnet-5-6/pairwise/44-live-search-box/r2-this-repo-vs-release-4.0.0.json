@@ -1,0 +1,91 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "7ad1d7f223410913",
+    "release-4.0.0": "2c1352455fa9858f"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.25,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.226796,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave essentially the same and correctly: the cursor stays tied to its original search, SKUs are de-duplicated, snapshots are not mutated, obsolete pages are aborted, failures can be retried, and the recent-search cache keeps the loaded pages with their cursor. A moves the abort, stale-check and error handling into one `requestPage` helper, while B copies that block into `loadMore`. A's tests also cover more, including the stock filter carried along with the cursor, the filter change and clear during a page load, and chaining to a third page. B's diff is smaller and a little easier to follow, so the gap is small.",
+        "a_issues": [
+          "Refactors `runSearch` into a callback-based `requestPage`, which touches more existing code and is slightly less direct to read",
+          "`loadMore` starts the request before publishing `loadingMore: true`, the reverse of the order in `runSearch`, with no explanation",
+          "Redundantly rewraps the page as `{ parts, nextCursor }` in `runSearch`"
+        ],
+        "b_issues": [
+          "`loadMore` duplicates the AbortController, stale-check and try/catch logic of `runSearch` instead of sharing it",
+          "No tests for changing the stock filter or clearing while a page is loading, or for sending `in_stock` together with the cursor",
+          "`nextPage` is left stale after a new search starts and is only guarded indirectly through `hasMore` in the state"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241944,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes implement paging correctly for realistic use: cursor tied to its search, SKU de-duplication, abort on a new search, highlight kept, retry after failure, and recent searches that keep their loaded pages and cursor. B shares the abort, obsolete-check and error handling in one `requestPage` helper, while A copies that block into `loadMore`. B's tests are also broader and better separated, covering the stock filter together with the cursor, and filter changes or clearing during paging. A keeps the original ordering in `runSearch` and is slightly safer if a subscriber calls back into the finder, but that case is rare.",
+        "a_issues": [
+          "`loadMore` duplicates the AbortController, `request === current` and try/catch logic of `runSearch`",
+          "`showHits` and `appendHits` repeat the `nextPage` and `hasMore` bookkeeping",
+          "No test that a next page is requested with `in_stock` when the filter is on, or that changing the filter or clearing aborts a page under way",
+          "The main `loadMore` test bundles appending, de-duplication, the in-flight guard, highlight and last-page behavior"
+        ],
+        "b_issues": [
+          "`runSearch` now publishes `loading` before `request` is set, so a subscriber that synchronously calls `close()`, `clear()` or `input()` on that update no longer cancels the search about to start",
+          "`loadMore` sends the request before updating the state, the reverse of `runSearch`, which makes the flow a little harder to follow",
+          "Refactors the existing `runSearch` into a callback-style helper, so the diff touches more working code",
+          "`runSearch` needlessly rebuilds the page object as `hits`"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

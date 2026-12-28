@@ -1,0 +1,89 @@
+{
+  "case": "13-refund-command-handler",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "71a5514459891766",
+    "release-4.0.0": "13e30dcb017f3088"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.18949600000000003,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes implement the same correct behavior: the same validation, status check, cap based on amountPaid minus amountRefunded, error codes, registration and README row. A keeps the refundable calculation in one local variable and adds no extra public API, while B adds a small `refundableAmount()` method to `Order` that reads well but has only one user. A's tests are slightly stricter about stored state after rejections, and its report adds a credible mutation check and flags the risk of repeated refund requests. The differences are minor and either could be merged.",
+        "a_issues": [
+          "The handler computes the refundable amount itself instead of asking `Order`, so the rule would have to be extracted if another caller needs it",
+          "The tests cover a negative amount but not zero, missing or over-precise amounts through the handler (`ValidatorTest` covers these)",
+          "The report is somewhat long, with several caveats"
+        ],
+        "b_issues": [
+          "Adds a public `refundableAmount()` method to `Order` that only one handler uses",
+          "The placed and cancelled rejection tests do not check that the stored order is unchanged",
+          "The report does not mention that a repeated refund request is recorded twice"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.18898,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production code is functionally identical: both validate input, enforce the SHIPPED/DELIVERED rule, cap cumulative refunds at the amount paid, and leave the status alone. A has a slightly cleaner domain model with `Order.refundableAmount()`, while B computes the same value in a well-named local variable. B's tests are a little stronger: they isolate the negative amount and blank ID cases, and check that status and refunded amount are unchanged for every rejected status. B's report also describes a plausible check that the tests catch a limit based on the order total, and it flags the risk of repeated requests.",
+        "a_issues": [
+          "The invalid input test combines a blank order ID and a zero amount in one case, and no test covers a negative refund on a refundable order",
+          "The placed and cancelled rejection tests do not assert that the stored order is unchanged",
+          "The report does not mention that a repeated partial refund request would be recorded twice"
+        ],
+        "b_issues": [
+          "The refundable amount is computed inline in the handler instead of being exposed on `Order`, so another caller would have to repeat it",
+          "The README addition and the comment on `refund` are slightly wordier than needed",
+          "The test class is somewhat longer, with repeated assertFalse/error code assertions"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

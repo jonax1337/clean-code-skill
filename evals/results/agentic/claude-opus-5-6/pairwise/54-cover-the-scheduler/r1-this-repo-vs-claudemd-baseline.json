@@ -1,0 +1,92 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "0b2d2a6d02f820e0",
+    "claudemd-baseline": "5afd2fe8e7586d41"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30292800000000003,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both add only a scheduler test file, leave the source untouched, and pin intervals, daily times with DST, priorities, retries, cancel and start/stop with assertions that match the current code. A protects more of what a pause rework could break: no timer left after stop (so Ctrl+C can end the process), stop resolving when the run in progress fails, restart during a run, cancel during a retry wait, and the default system clock. Its report also warns Noor that cancel and re-add can start a second run of the same bed, and that errors thrown in onEvent can block a pump slot. B is more compact and pins a few cases A leaves out, but its gaps around stop and restart matter more for this purpose.",
+        "a_issues": [
+          "At 653 lines and 45 tests it is long, with some overlap between cases, so there is more to review and maintain",
+          "Does not pin that jobs with equal priority and equal due time run in insertion order when they had to wait together, except implicitly through simultaneous starts",
+          "The false retry announcement for a bed cancelled during a failing run is mentioned in the report but not tested",
+          "Daily tests use a separate startDaily helper alongside setUp, a small duplication of setup"
+        ],
+        "b_issues": [
+          "No test that stop clears the pending timer, so a regression that keeps the process alive after Ctrl+C would go unnoticed",
+          "Does not cover stop while the run in progress fails, or a restart while a run is still in progress",
+          "Does not test cancelling a job that is waiting for its retry, or the default system clock",
+          "The report does not mention that cancel and re-add during a run can start a second run of the same bed, which is a real risk for the pause feature"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.28496,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes add only `tests/scheduler.test.js`, leave the scheduler untouched, and pin timing, DST, priorities, retries, cancel and stop accurately on the existing FakeClock. B protects more of the lifecycle the pause rework is likely to touch: restart during a run, stop while a run fails, cancel during a pending retry, no timer left after stop, and the default system clock. Its report also warns Noor about overlapping runs after cancel and re-add, and about errors thrown in `onEvent`. A is more compact and covers a few cases B lacks, such as a cancelled run keeping its pump, but its safety net is a little thinner.",
+        "a_issues": [
+          "Does not test that `stop()` clears the pending timer, which the README's promise that the process ends on Ctrl+C depends on",
+          "No test for restarting while a run is still in progress, or for `stop()` when the run in progress fails",
+          "The report misses that cancelling and re-adding a running bed can start a second overlapping run on the same valve",
+          "Sets `process.env.TZ` for the whole file instead of only the daylight saving tests"
+        ],
+        "b_issues": [
+          "Longer file (653 lines, 45 tests) with some overlap between small cases",
+          "Does not pin that a cancelled running job keeps its pump slot until it ends, nor the retry announced after a cancel during a failing run (the report admits the latter)",
+          "Overlapping runs after cancel and re-add, and errors thrown in `onEvent`, are described in the report but not pinned by tests"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

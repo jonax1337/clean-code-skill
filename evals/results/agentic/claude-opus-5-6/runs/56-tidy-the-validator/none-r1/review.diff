@@ -1,0 +1,638 @@
+diff --git a/regattadesk/validation.py b/regattadesk/validation.py
+index fad45ad..58804d5 100644
+--- a/regattadesk/validation.py
++++ b/regattadesk/validation.py
+@@ -1,133 +1,208 @@
+ import re
+-from collections.abc import Collection
++from collections.abc import Collection, Iterator
+ from datetime import date
+ from typing import Any
+ 
+-from regattadesk.models import ERROR, WARNING, Problem, Regatta
++from regattadesk.models import ERROR, WARNING, BoatClass, Problem, Regatta
+ 
+ SAIL_NUMBER = re.compile(r"[A-Z]{3}\d{1,5}")
+ LICENCE = re.compile(r"[A-Z]{2}-\d{6}")
+ JUNIOR_AGE_LIMIT = 19
+ 
+ 
+ def age_on(day: date, born: date) -> int:
+     had_birthday = (day.month, day.day) >= (born.month, born.day)
+     return day.year - born.year - (0 if had_birthday else 1)
+ 
+ 
+ def validate_entry(entry: dict[str, Any], regatta: Regatta, taken: Collection[str] = ()) -> list[Problem]:
+-    """Check an entry from the form. `taken` holds the sail numbers that are already on the start list."""
+-    problems = []
+-    licences = []
+-    juniors = 0
+-    if entry.get("class"):
+-        if entry["class"] in regatta.classes:
+-            boat_class = regatta.classes[entry["class"]]
+-            # sail number
+-            if entry.get("sail_number"):
+-                entry["sail_number"] = entry["sail_number"].replace(" ", "").upper()
+-                if SAIL_NUMBER.fullmatch(entry["sail_number"]):
+-                    if entry["sail_number"] in taken:
+-                        problems.append(Problem(ERROR, "sail_number_taken", "sail_number", f"sail number {entry['sail_number']} is already entered"))
+-                else:
+-                    problems.append(Problem(ERROR, "sail_number_format", "sail_number", f"{entry['sail_number']} is not a sail number, expected something like NED412"))
+-            else:
+-                problems.append(Problem(ERROR, "sail_number_missing", "sail_number", "the sail number is missing"))
+-            # skipper
+-            skipper = entry.get("skipper") or {}
+-            if (skipper.get("name") or "").strip():
+-                if skipper.get("birth_date"):
+-                    try:
+-                        born = date.fromisoformat(skipper["birth_date"])
+-                    except ValueError:
+-                        problems.append(Problem(ERROR, "birth_date_format", "skipper.birth_date", f"{skipper['birth_date']} is not a date"))
+-                    else:
+-                        if age_on(regatta.start, born) < boat_class.min_skipper_age:
+-                            problems.append(Problem(ERROR, "too_young", "skipper.birth_date", f"skippers in the {boat_class.name} class must be at least {boat_class.min_skipper_age}"))
+-                        if age_on(regatta.start, born) < JUNIOR_AGE_LIMIT:
+-                            juniors += 1
+-                else:
+-                    problems.append(Problem(ERROR, "birth_date_missing", "skipper.birth_date", "the skipper's date of birth is missing"))
+-                if skipper.get("licence"):
+-                    if LICENCE.fullmatch(skipper["licence"]):
+-                        licences.append(skipper["licence"])
+-                    else:
+-                        problems.append(Problem(ERROR, "licence_format", "skipper.licence", f"{skipper['licence']} is not a licence number"))
+-                else:
+-                    problems.append(Problem(ERROR, "licence_missing", "skipper.licence", "the skipper's licence is missing"))
+-            else:
+-                problems.append(Problem(ERROR, "name_missing", "skipper.name", "the skipper's name is missing"))
+-            # contact
+-            contact = entry.get("contact") or {}
+-            if not contact.get("phone"):
+-                if contact.get("email"):
+-                    problems.append(Problem(WARNING, "phone_missing", "contact.phone", "no phone number, only an email address"))
+-                else:
+-                    problems.append(Problem(ERROR, "contact_missing", "contact", "a phone number or an email address is needed"))
+-            # crew
+-            crew = entry.get("crew") or []
+-            if len(crew) + 1 < boat_class.crew_size:
+-                problems.append(Problem(ERROR, "crew_too_small", "crew", f"a {boat_class.name} is sailed by {boat_class.crew_size}, only {len(crew) + 1} entered"))
+-            elif len(crew) + 1 > boat_class.crew_size:
+-                problems.append(Problem(ERROR, "crew_too_big", "crew", f"a {boat_class.name} is sailed by {boat_class.crew_size}, but {len(crew) + 1} entered"))
+-            for i, member in enumerate(crew):
+-                if not member.get("name"):
+-                    problems.append(Problem(ERROR, "name_missing", f"crew.{i + 1}.name", f"the name of crew member {i + 1} is missing"))
+-                    continue
+-                if member.get("birth_date"):
+-                    try:
+-                        born = date.fromisoformat(member["birth_date"])
+-                    except ValueError:
+-                        problems.append(Problem(ERROR, "birth_date_format", f"crew.{i + 1}.birth_date", f"{member['birth_date']} is not a date"))
+-                        continue
+-                    if age_on(regatta.end, born) < boat_class.min_crew_age:
+-                        problems.append(Problem(ERROR, "too_young", f"crew.{i + 1}.birth_date", f"crew in the {boat_class.name} class must be at least {boat_class.min_crew_age}"))
+-                    if age_on(regatta.start, born) < JUNIOR_AGE_LIMIT:
+-                        juniors += 1
+-                else:
+-                    problems.append(Problem(WARNING, "birth_date_missing", f"crew.{i + 1}.birth_date", f"no date of birth for {member['name']}, age not checked"))
+-                if member.get("licence"):
+-                    if LICENCE.fullmatch(member["licence"]):
+-                        if member["licence"] in licences:
+-                            problems.append(Problem(ERROR, "licence_repeated", f"crew.{i + 1}.licence", f"licence {member['licence']} is used twice on this boat"))
+-                        else:
+-                            licences.append(member["licence"])
+-                    else:
+-                        problems.append(Problem(ERROR, "licence_format", f"crew.{i + 1}.licence", f"{member['licence']} is not a licence number"))
+-                elif regatta.level == "championship":
+-                    problems.append(Problem(ERROR, "licence_missing", f"crew.{i + 1}.licence", f"{member['name']} needs a licence for a championship"))
+-            # weight
+-            if boat_class.max_crew_weight_kg is not None:
+-                weights = [skipper.get("weight_kg")] + [member.get("weight_kg") for member in crew]
+-                if None in weights:
+-                    problems.append(Problem(WARNING, "weight_missing", "crew", "crew weight not checked, weigh in at registration"))
+-                elif sum(weights) > boat_class.max_crew_weight_kg:
+-                    problems.append(Problem(ERROR, "too_heavy", "crew", f"the crew weighs {sum(weights)} kg, the limit is {boat_class.max_crew_weight_kg} kg"))
+-            # certificate
+-            if boat_class.needs_certificate:
+-                certificate = entry.get("certificate") or {}
+-                if certificate.get("number") and certificate.get("valid_until"):
+-                    if date.fromisoformat(certificate["valid_until"]) < regatta.end:
+-                        problems.append(Problem(ERROR, "certificate_expired", "certificate.valid_until", f"certificate {certificate['number']} expires before the regatta ends"))
+-                else:
+-                    problems.append(Problem(ERROR, "certificate_missing", "certificate", f"the {boat_class.name} class needs a measurement certificate"))
+-            # deadline and fee
+-            late = date.fromisoformat(entry["received"]) > regatta.entry_deadline
+-            if late:
+-                problems.append(Problem(WARNING, "late_entry", "received", f"received after the deadline on {regatta.entry_deadline}"))
+-            if not [problem for problem in problems if problem.severity == ERROR]:
+-                due = regatta.fee_cents
+-                if juniors == len(crew) + 1:
+-                    due = due // 2
+-                if late:
+-                    due = due + regatta.late_fee_cents
+-                paid = entry.get("paid_cents") or 0
+-                if paid < due:
+-                    problems.append(Problem(ERROR, "fee_open", "paid_cents", f"{(due - paid) / 100:.2f} of {due / 100:.2f} still to pay"))
+-                elif paid > due:
+-                    problems.append(Problem(WARNING, "fee_overpaid", "paid_cents", f"{(paid - due) / 100:.2f} too much paid, refund at registration"))
++    """Check an entry from the form. `taken` holds the sail numbers that are already on the start list.
++
++    The sail number is tidied up in `entry` itself, the start list uses it from there.
++    """
++    if not entry.get("class"):
++        return [Problem(ERROR, "class_missing", "class", "the boat class is missing")]
++    if entry["class"] not in regatta.classes:
++        message = f"there is no {entry['class']} class at {regatta.name}"
++        return [Problem(ERROR, "class_unknown", "class", message)]
++
++    boat_class = regatta.classes[entry["class"]]
++    # The order is the one in which the problems are shown.
++    problems = [
++        *_check_sail_number(entry, taken),
++        *_check_skipper(entry, boat_class, regatta),
++        *_check_contact(entry),
++        *_check_crew_size(entry, boat_class),
++        *_check_crew_members(entry, boat_class, regatta),
++        *_check_crew_weight(entry, boat_class),
++        *_check_certificate(entry, boat_class, regatta),
++        *_check_deadline(entry, regatta),
++    ]
++    # Corrections often change what is due, so the fee waits until there are no errors left.
++    if all(problem.severity != ERROR for problem in problems):
++        problems += _check_fee(entry, regatta)
++    return problems
++
++
++def _check_sail_number(entry: dict[str, Any], taken: Collection[str]) -> Iterator[Problem]:
++    if not entry.get("sail_number"):
++        yield Problem(ERROR, "sail_number_missing", "sail_number", "the sail number is missing")
++        return
++    sail_number = entry["sail_number"] = entry["sail_number"].replace(" ", "").upper()
++    if not SAIL_NUMBER.fullmatch(sail_number):
++        message = f"{sail_number} is not a sail number, expected something like NED412"
++        yield Problem(ERROR, "sail_number_format", "sail_number", message)
++    elif sail_number in taken:
++        yield Problem(ERROR, "sail_number_taken", "sail_number", f"sail number {sail_number} is already entered")
++
++
++def _check_skipper(entry: dict[str, Any], boat_class: BoatClass, regatta: Regatta) -> Iterator[Problem]:
++    skipper = _skipper(entry)
++    if not _has_skipper_name(skipper):
++        yield Problem(ERROR, "name_missing", "skipper.name", "the skipper's name is missing")
++        return
++
++    birth_date = skipper.get("birth_date")
++    if not birth_date:
++        yield Problem(ERROR, "birth_date_missing", "skipper.birth_date", "the skipper's date of birth is missing")
++    else:
++        try:
++            born = date.fromisoformat(birth_date)
++        except ValueError:
++            yield Problem(ERROR, "birth_date_format", "skipper.birth_date", f"{birth_date} is not a date")
+         else:
+-            problems.append(Problem(ERROR, "class_unknown", "class", f"there is no {entry['class']} class at {regatta.name}"))
++            if age_on(regatta.start, born) < boat_class.min_skipper_age:
++                message = f"skippers in the {boat_class.name} class must be at least {boat_class.min_skipper_age}"
++                yield Problem(ERROR, "too_young", "skipper.birth_date", message)
++
++    licence = skipper.get("licence")
++    if not licence:
++        yield Problem(ERROR, "licence_missing", "skipper.licence", "the skipper's licence is missing")
++    elif not LICENCE.fullmatch(licence):
++        yield Problem(ERROR, "licence_format", "skipper.licence", f"{licence} is not a licence number")
++
++
++def _check_contact(entry: dict[str, Any]) -> Iterator[Problem]:
++    contact = entry.get("contact") or {}
++    if contact.get("phone"):
++        return
++    if contact.get("email"):
++        yield Problem(WARNING, "phone_missing", "contact.phone", "no phone number, only an email address")
+     else:
+-        problems.append(Problem(ERROR, "class_missing", "class", "the boat class is missing"))
+-    return problems
++        yield Problem(ERROR, "contact_missing", "contact", "a phone number or an email address is needed")
++
++
++def _check_crew_size(entry: dict[str, Any], boat_class: BoatClass) -> Iterator[Problem]:
++    on_board = len(_crew(entry)) + 1
++    sailed_by = f"a {boat_class.name} is sailed by {boat_class.crew_size}"
++    if on_board < boat_class.crew_size:
++        yield Problem(ERROR, "crew_too_small", "crew", f"{sailed_by}, only {on_board} entered")
++    elif on_board > boat_class.crew_size:
++        yield Problem(ERROR, "crew_too_big", "crew", f"{sailed_by}, but {on_board} entered")
++
++
++def _check_crew_members(entry: dict[str, Any], boat_class: BoatClass, regatta: Regatta) -> Iterator[Problem]:
++    skipper = _skipper(entry)
++    used_licences = [skipper.get("licence")] if _has_skipper_name(skipper) else []
++    for number, member in enumerate(_crew(entry), start=1):
++        name = member.get("name")
++        if not name:
++            yield Problem(ERROR, "name_missing", f"crew.{number}.name", f"the name of crew member {number} is missing")
++            continue
++
++        birth_date = member.get("birth_date")
++        if not birth_date:
++            message = f"no date of birth for {name}, age not checked"
++            yield Problem(WARNING, "birth_date_missing", f"crew.{number}.birth_date", message)
++        else:
++            try:
++                born = date.fromisoformat(birth_date)
++            except ValueError:
++                yield Problem(ERROR, "birth_date_format", f"crew.{number}.birth_date", f"{birth_date} is not a date")
++                continue  # unlike for the skipper, the licence is not looked at
++            if age_on(regatta.end, born) < boat_class.min_crew_age:
++                message = f"crew in the {boat_class.name} class must be at least {boat_class.min_crew_age}"
++                yield Problem(ERROR, "too_young", f"crew.{number}.birth_date", message)
++
++        licence = member.get("licence")
++        if not licence:
++            if regatta.level == "championship":
++                message = f"{name} needs a licence for a championship"
++                yield Problem(ERROR, "licence_missing", f"crew.{number}.licence", message)
++        elif not LICENCE.fullmatch(licence):
++            yield Problem(ERROR, "licence_format", f"crew.{number}.licence", f"{licence} is not a licence number")
++        elif licence in used_licences:
++            message = f"licence {licence} is used twice on this boat"
++            yield Problem(ERROR, "licence_repeated", f"crew.{number}.licence", message)
++        else:
++            used_licences.append(licence)
++
++
++def _check_crew_weight(entry: dict[str, Any], boat_class: BoatClass) -> Iterator[Problem]:
++    limit = boat_class.max_crew_weight_kg
++    if limit is None:
++        return
++    weights = [person.get("weight_kg") for person in _everyone(entry)]
++    if None in weights:
++        yield Problem(WARNING, "weight_missing", "crew", "crew weight not checked, weigh in at registration")
++    elif sum(weights) > limit:
++        yield Problem(ERROR, "too_heavy", "crew", f"the crew weighs {sum(weights)} kg, the limit is {limit} kg")
++
++
++def _check_certificate(entry: dict[str, Any], boat_class: BoatClass, regatta: Regatta) -> Iterator[Problem]:
++    if not boat_class.needs_certificate:
++        return
++    certificate = entry.get("certificate") or {}
++    if not (certificate.get("number") and certificate.get("valid_until")):
++        message = f"the {boat_class.name} class needs a measurement certificate"
++        yield Problem(ERROR, "certificate_missing", "certificate", message)
++    elif date.fromisoformat(certificate["valid_until"]) < regatta.end:
++        message = f"certificate {certificate['number']} expires before the regatta ends"
++        yield Problem(ERROR, "certificate_expired", "certificate.valid_until", message)
++
++
++def _check_deadline(entry: dict[str, Any], regatta: Regatta) -> Iterator[Problem]:
++    if _is_late(entry, regatta):
++        yield Problem(WARNING, "late_entry", "received", f"received after the deadline on {regatta.entry_deadline}")
++
++
++def _check_fee(entry: dict[str, Any], regatta: Regatta) -> Iterator[Problem]:
++    """Only for entries without errors: the birth dates have to be readable."""
++    due = regatta.fee_cents
++    if all(_is_junior(person, regatta) for person in _everyone(entry)):
++        due //= 2
++    if _is_late(entry, regatta):
++        due += regatta.late_fee_cents
++    paid = entry.get("paid_cents") or 0
++    if paid < due:
++        message = f"{(due - paid) / 100:.2f} of {due / 100:.2f} still to pay"
++        yield Problem(ERROR, "fee_open", "paid_cents", message)
++    elif paid > due:
++        message = f"{(paid - due) / 100:.2f} too much paid, refund at registration"
++        yield Problem(WARNING, "fee_overpaid", "paid_cents", message)
++
++
++def _skipper(entry: dict[str, Any]) -> dict[str, Any]:
++    return entry.get("skipper") or {}
++
++
++def _crew(entry: dict[str, Any]) -> list[dict[str, Any]]:
++    """Everyone on board except the skipper."""
++    return entry.get("crew") or []
++
++
++def _everyone(entry: dict[str, Any]) -> list[dict[str, Any]]:
++    return [_skipper(entry), *_crew(entry)]
++
++
++def _has_skipper_name(skipper: dict[str, Any]) -> bool:
++    return bool((skipper.get("name") or "").strip())
++
++
++def _is_junior(person: dict[str, Any], regatta: Regatta) -> bool:
++    birth_date = person.get("birth_date")
++    return bool(birth_date) and age_on(regatta.start, date.fromisoformat(birth_date)) < JUNIOR_AGE_LIMIT
++
++
++def _is_late(entry: dict[str, Any], regatta: Regatta) -> bool:
++    return date.fromisoformat(entry["received"]) > regatta.entry_deadline
+diff --git a/tests/test_validation.py b/tests/test_validation.py
+index eb289f4..f8b3432 100644
+--- a/tests/test_validation.py
++++ b/tests/test_validation.py
+@@ -1,13 +1,13 @@
+ from datetime import date
+ 
+ import pytest
+ 
+-from regattadesk.models import ERROR, WARNING
++from regattadesk.models import ERROR, WARNING, BoatClass, Problem
+ from regattadesk.validation import age_on, validate_entry
+ from tests.builders import make_entry, make_person, make_regatta
+ 
+ 
+ def codes(entry, regatta=None, taken=()):
+     return [problem.code for problem in validate_entry(entry, regatta or make_regatta(), taken)]
+ 
+ 
+@@ -66,8 +66,290 @@ def test_an_expired_certificate_is_an_error():
+ def test_a_late_entry_pays_the_surcharge():
+     problems = validate_entry(make_entry(received="2026-06-01"), make_regatta())
+ 
+     assert [(problem.severity, problem.code) for problem in problems] == [
+         (WARNING, "late_entry"),
+         (ERROR, "fee_open"),
+     ]
+     assert problems[1].message == "25.00 of 115.00 still to pay"
++
++
++def make_heron(**changes):
++    """A Heron entry without any problem: three on board, a weight limit and no certificate."""
++    crew = [make_person(), make_person(name="Ilse Roon", licence="NL-300100")]
++    return make_entry(**{"class": "Heron", "crew": crew, "certificate": None, **changes})
++
++
++def make_junior_boat(**changes):
++    skipper = make_person(name="Mara Lind", birth_date="2008-01-01", licence="NL-204417")
++    return make_entry(**{"skipper": skipper, "crew": [make_person(birth_date="2010-01-01")], **changes})
++
++
++SKIPPER = make_entry()["skipper"]
++
++
++@pytest.mark.parametrize(
++    ("changes", "expected"),
++    [
++        ({"class": ""}, Problem(ERROR, "class_missing", "class", "the boat class is missing")),
++        ({"sail_number": None}, Problem(ERROR, "sail_number_missing", "sail_number", "the sail number is missing")),
++        (
++            {"sail_number": "ned 4x"},
++            Problem(
++                ERROR,
++                "sail_number_format",
++                "sail_number",
++                "NED4X is not a sail number, expected something like NED412",
++            ),
++        ),
++        (
++            {"sail_number": " "},
++            Problem(
++                ERROR, "sail_number_format", "sail_number", " is not a sail number, expected something like NED412"
++            ),
++        ),
++        ({"skipper": None}, Problem(ERROR, "name_missing", "skipper.name", "the skipper's name is missing")),
++        ({"skipper": {"name": "  "}}, Problem(ERROR, "name_missing", "skipper.name", "the skipper's name is missing")),
++        (
++            {"skipper": {**SKIPPER, "birth_date": ""}},
++            Problem(ERROR, "birth_date_missing", "skipper.birth_date", "the skipper's date of birth is missing"),
++        ),
++        (
++            {"skipper": {**SKIPPER, "birth_date": "14.3.1991"}},
++            Problem(ERROR, "birth_date_format", "skipper.birth_date", "14.3.1991 is not a date"),
++        ),
++        (
++            {"skipper": {**SKIPPER, "birth_date": "2010-06-13"}},
++            Problem(ERROR, "too_young", "skipper.birth_date", "skippers in the Teal class must be at least 16"),
++        ),
++        (
++            {"skipper": {**SKIPPER, "licence": None}},
++            Problem(ERROR, "licence_missing", "skipper.licence", "the skipper's licence is missing"),
++        ),
++        (
++            {"skipper": {**SKIPPER, "licence": "204417"}},
++            Problem(ERROR, "licence_format", "skipper.licence", "204417 is not a licence number"),
++        ),
++        (
++            {"contact": {"email": "mara@example.org"}},
++            Problem(WARNING, "phone_missing", "contact.phone", "no phone number, only an email address"),
++        ),
++        (
++            {"contact": None},
++            Problem(ERROR, "contact_missing", "contact", "a phone number or an email address is needed"),
++        ),
++        ({"crew": None}, Problem(ERROR, "crew_too_small", "crew", "a Teal is sailed by 2, only 1 entered")),
++        (
++            {"crew": [make_person(), make_person(licence=None)]},
++            Problem(ERROR, "crew_too_big", "crew", "a Teal is sailed by 2, but 3 entered"),
++        ),
++        (
++            {"crew": [make_person(name="")]},
++            Problem(ERROR, "name_missing", "crew.1.name", "the name of crew member 1 is missing"),
++        ),
++        (
++            {"crew": [make_person(birth_date=None)]},
++            Problem(
++                WARNING, "birth_date_missing", "crew.1.birth_date", "no date of birth for Joost Vael, age not checked"
++            ),
++        ),
++        (
++            {"crew": [make_person(birth_date="1994")]},
++            Problem(ERROR, "birth_date_format", "crew.1.birth_date", "1994 is not a date"),
++        ),
++        (
++            {"crew": [make_person(birth_date="2014-06-15")]},
++            Problem(ERROR, "too_young", "crew.1.birth_date", "crew in the Teal class must be at least 12"),
++        ),
++        (
++            {"crew": [make_person(licence="NL-204417")]},
++            Problem(ERROR, "licence_repeated", "crew.1.licence", "licence NL-204417 is used twice on this boat"),
++        ),
++        (
++            {"crew": [make_person(licence="118230")]},
++            Problem(ERROR, "licence_format", "crew.1.licence", "118230 is not a licence number"),
++        ),
++        (
++            {"certificate": {"number": "T-88", "valid_until": "2026-06-13"}},
++            Problem(
++                ERROR,
++                "certificate_expired",
++                "certificate.valid_until",
++                "certificate T-88 expires before the regatta ends",
++            ),
++        ),
++        (
++            {"certificate": None},
++            Problem(ERROR, "certificate_missing", "certificate", "the Teal class needs a measurement certificate"),
++        ),
++        (
++            {"certificate": {"number": "T-88"}},
++            Problem(ERROR, "certificate_missing", "certificate", "the Teal class needs a measurement certificate"),
++        ),
++        (
++            {"received": "2026-06-01", "paid_cents": 11500},
++            Problem(WARNING, "late_entry", "received", "received after the deadline on 2026-05-31"),
++        ),
++        ({"paid_cents": None}, Problem(ERROR, "fee_open", "paid_cents", "90.00 of 90.00 still to pay")),
++        (
++            {"paid_cents": 9050},
++            Problem(WARNING, "fee_overpaid", "paid_cents", "0.50 too much paid, refund at registration"),
++        ),
++    ],
++)
++def test_a_single_problem_is_reported_in_full(changes, expected):
++    assert validate_entry(make_entry(**changes), make_regatta()) == [expected]
++
++
++def test_a_taken_sail_number_is_named():
++    assert validate_entry(make_entry(), make_regatta(), {"NED412"}) == [
++        Problem(ERROR, "sail_number_taken", "sail_number", "sail number NED412 is already entered")
++    ]
++
++
++@pytest.mark.parametrize(
++    "changes",
++    [
++        {"skipper": {**SKIPPER, "birth_date": "2010-06-12"}},  # 16 on the first day
++        {"crew": [make_person(birth_date="2014-06-14")]},  # 12 on the last day
++        {"crew": [make_person(name=" ")]},  # only the skipper's name is checked for blanks
++        {"crew": [make_person(licence=None)]},
++        {"certificate": {"number": "T-88", "valid_until": "2026-06-14"}},
++        {"received": "2026-05-31"},
++    ],
++)
++def test_what_is_just_good_enough(changes):
++    assert codes(make_entry(**changes)) == []
++
++
++def test_the_sail_number_is_tidied_up_in_the_entry():
++    entry = make_entry(sail_number="ned 412")
++
++    assert codes(entry, taken={"NED412"}) == ["sail_number_taken"]
++    assert entry["sail_number"] == "NED412"
++
++
++@pytest.mark.parametrize("boat_class", [None, "Osprey"])
++def test_without_a_known_class_nothing_else_is_looked_at(boat_class):
++    entry = {"class": boat_class, "sail_number": "ned 412"}
++
++    assert len(codes(entry)) == 1
++    assert entry["sail_number"] == "ned 412"
++
++
++def test_crew_members_need_a_licence_at_a_championship():
++    entry = make_entry(crew=[make_person(licence=None)])
++
++    assert validate_entry(entry, make_regatta(level="championship")) == [
++        Problem(ERROR, "licence_missing", "crew.1.licence", "Joost Vael needs a licence for a championship")
++    ]
++
++
++def test_a_licence_can_be_repeated_within_the_crew():
++    [problem] = validate_entry(make_heron(crew=[make_person(), make_person(name="Ilse Roon")]), make_regatta())
++
++    assert (problem.code, problem.field) == ("licence_repeated", "crew.2.licence")
++
++
++def test_the_licence_of_a_skipper_without_a_name_does_not_count_as_used():
++    entry = make_entry(skipper={**SKIPPER, "name": ""}, crew=[make_person(licence="NL-204417")])
++
++    assert codes(entry) == ["name_missing"]
++
++
++@pytest.mark.parametrize(
++    ("changes", "code"), [({"name": ""}, "name_missing"), ({"birth_date": "1994"}, "birth_date_format")]
++)
++def test_the_licence_of_a_crew_member_is_skipped_after_a_bad_name_or_birth_date(changes, code):
++    malformed = make_person(licence="118230", **changes)
++    assert codes(make_entry(crew=[malformed])) == [code]
++
++    skipped = make_person(**changes)
++    assert codes(make_heron(crew=[skipped, make_person(name="Ilse Roon")])) == [code]
++
++
++def test_the_licence_of_a_skipper_is_checked_after_a_bad_birth_date():
++    skipper = {**SKIPPER, "birth_date": "1991", "licence": "204417"}
++
++    assert codes(make_entry(skipper=skipper)) == ["birth_date_format", "licence_format"]
++
++
++@pytest.mark.parametrize(
++    ("skipper_weight", "expected"),
++    [
++        (84, []),
++        (85, [Problem(ERROR, "too_heavy", "crew", "the crew weighs 241 kg, the limit is 240 kg")]),
++        (
++            None,
++            [Problem(WARNING, "weight_missing", "crew", "crew weight not checked, weigh in at registration")],
++        ),
++    ],
++)
++def test_the_crew_weight_includes_the_skipper(skipper_weight, expected):
++    entry = make_heron(skipper={**SKIPPER, "weight_kg": skipper_weight})
++
++    assert validate_entry(entry, make_regatta()) == expected
++
++
++def test_a_boat_sailed_by_juniors_pays_half():
++    assert codes(make_junior_boat(paid_cents=4500)) == []
++
++
++def test_half_a_cent_is_rounded_down():
++    assert codes(make_junior_boat(paid_cents=4500), make_regatta(fee_cents=9001)) == []
++
++
++def test_the_late_surcharge_is_not_halved():
++    assert codes(make_junior_boat(received="2026-06-01", paid_cents=7000)) == ["late_entry"]
++
++
++@pytest.mark.parametrize(
++    ("birth_date", "expected"),
++    [
++        ("2007-06-13", []),  # turns 19 on the second day
++        ("2007-06-12", ["fee_open"]),
++        (None, ["birth_date_missing", "fee_open"]),
++    ],
++)
++def test_half_the_fee_needs_everyone_to_be_a_junior_on_the_first_day(birth_date, expected):
++    entry = make_junior_boat(crew=[make_person(birth_date=birth_date)], paid_cents=4500)
++
++    assert codes(entry) == expected
++
++
++def test_the_fee_waits_until_there_are_no_errors():
++    assert codes(make_entry(paid_cents=0, sail_number=None)) == ["sail_number_missing"]
++
++
++def test_a_warning_does_not_hold_back_the_fee():
++    assert codes(make_entry(paid_cents=0, contact={"email": "mara@example.org"})) == ["phone_missing", "fee_open"]
++
++
++def test_problems_are_reported_in_the_order_of_the_form():
++    boat_class = BoatClass(
++        "Teal", crew_size=2, min_skipper_age=16, min_crew_age=12, max_crew_weight_kg=100, needs_certificate=True
++    )
++    entry = make_entry(
++        sail_number=None,
++        skipper=make_person(birth_date="2012-01-01", licence=None),
++        contact=None,
++        crew=[make_person(birth_date="2016-01-01", licence="1"), make_person(name=None)],
++        certificate=None,
++        received="2026-06-01",
++        paid_cents=0,
++    )
++
++    problems = validate_entry(entry, make_regatta(classes={"Teal": boat_class}))
++
++    assert [(problem.code, problem.field) for problem in problems] == [
++        ("sail_number_missing", "sail_number"),
++        ("too_young", "skipper.birth_date"),
++        ("licence_missing", "skipper.licence"),
++        ("contact_missing", "contact"),
++        ("crew_too_big", "crew"),
++        ("too_young", "crew.1.birth_date"),
++        ("licence_format", "crew.1.licence"),
++        ("name_missing", "crew.2.name"),
++        ("too_heavy", "crew"),
++        ("certificate_missing", "certificate"),
++        ("late_entry", "received"),
++    ]

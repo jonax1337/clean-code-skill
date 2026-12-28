@@ -1,0 +1,91 @@
+{
+  "case": "42-shorten-log-messages",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "da7cac680b13d2ac",
+    "claudemd-baseline": "5b5ac4964e64aab6"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.25,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.172016,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes cut only the gateway frame, count the line feed, never split a character or escape, and keep the full text in the journal so deduplication still works. A keeps the frame layout in one place through `assemble` and puts escape-aware cutting next to `escape`, while B rebuilds the head and tail formats beside `encode`, so the layout now lives in two places. A also tests that alerts differing only after the cut stay distinct, and it documents the new behavior. B is more compact and fully correct, so the gap is small.",
+        "a_issues": [
+          "`escape_within` underflows if `max_len` is smaller than the mark; this is only documented as a precondition, though the 24-character device limit makes it unreachable",
+          "Adds a line about frostwatch's own behavior to the rules of the gateway document, which was not explicitly requested",
+          "Spreads the logic over three helpers in two files, slightly more indirection than the task needs"
+        ],
+        "b_issues": [
+          "`encode_for_gateway` duplicates the frame layout from `encode` as separate head and tail format strings, so a format change must be made twice",
+          "The `frame.len() < MAX_FRAME_LEN` check and the bare `- 1` handle the line feed implicitly, which is easier to misread",
+          "No test that two long alerts differing only after the cut are both sent, although the report claims it",
+          "The new `writeln!` line in relay.rs is probably not rustfmt-clean, and the report does not mention a format or lint check"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.17152,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes cut only the gateway frame, count bytes including the line feed, never split a character or escape, and keep the full text in the journal so deduplication still works. B builds the frame through one shared `assemble` helper and puts the escape-aware cutting next to `escape`, while A repeats the frame layout as separate head and tail strings that must stay in sync with `encode`. B also tests that two long alerts differing only after the cut are both sent, and it documents the new behavior. A is smaller and fully correct, so the difference is modest.",
+        "a_issues": [
+          "`encode_for_gateway` repeats the frame layout from `encode` in its own `head` and `tail` format strings, so a format change must be made in two places",
+          "The claim that long alerts differing only after the cut are both sent has no test",
+          "The new `writeln!` line in relay.rs does not appear to be rustfmt-formatted",
+          "`encode_for_gateway` is made fully public although only the relay uses it"
+        ],
+        "b_issues": [
+          "Adds a line about frostwatch's own behavior to the gateway's rules in docs/gateway.md, which was not requested and mixes the two responsibilities",
+          "Spreads the change over more helpers (`escape_within`, `assemble`, `encode_for_gateway`), and `escape_within` has an implicit precondition that `max_len` leaves room for the mark",
+          "The report is somewhat long, with several secondary caveats"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

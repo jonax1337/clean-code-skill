@@ -1,0 +1,94 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "68208b84a52e01bf",
+    "release-4.0.0": "075531336465065d"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30243200000000003,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes get the hard parts right: age taken from the file name, atomic archive rewrites, notes and corrections preserved, per-month failure isolation, and the mkstemp permission problem fixed. B has the edge because its dry run checks that existing archives are readable. It also centralises zip error handling in one helper, which covers LZMA errors and makes `show` and `energy` fail cleanly on damaged entries. A counters with a read-back check before deletion, a visible message when a correction arrives mid-run, and somewhat broader tests. However, its dry run can promise moves that would fail, and its zip error handling is duplicated and uneven.",
+        "a_issues": [
+          "The dry run lists every old report without checking that it or its month's archive can be read, so it can print 'would have archived' and exit 0 where the real run would fail (disclosed in the report)",
+          "Zip error handling is duplicated and inconsistent: `add_to_archive` catches zlib, EOF and RuntimeError, but `read_archived` still catches only BadZipFile, so a zlib error during the read-back check would abort the nightly run",
+          "`lzma.LZMAError` is not caught, so a damaged LZMA entry in a hand-made archive would stop the whole run",
+          "A correction arriving mid-run is reported as a problem and gives exit status 1, although the next run resolves it by itself"
+        ],
+        "b_issues": [
+          "Originals are deleted after comparing them with the bytes held in memory; the written archive is never read back, which is a weaker safeguard for records kept for ten years",
+          "When a correction arrives mid-run, the file is skipped silently, with no output explaining why it was not archived",
+          "No tests for a failed deletion of the original, an encrypted archive, or a custom `archive_after_days` value",
+          "It refactors the existing `read` and `_archived_reports` methods, which slightly widens the diff, though the shared helper justifies it"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.29605200000000004,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, rewrite the zip atomically, keep notes and comments, replace corrected reports, and re-check the upload before deleting it. A's dry run reads the uploads and existing archives, so it reports the problems a real run would hit. A also handles directory listing and LZMA errors that would abort B's run, and it centralises archive error handling in one helper. B's read-back of the archived copy before deletion is a real safety advantage and its tests cover a few more failure cases, but its dry run can claim reports would be archived when they would not.",
+        "a_issues": [
+          "The original is compared with the bytes held in memory, not with a copy read back from the new archive",
+          "A correction that arrives during archiving is skipped silently, with no line in the output",
+          "No tests for a failed deletion of the original, an encrypted archive or a custom archive_after_days",
+          "Refactors the existing archive reading code into a shared context manager, which slightly widens the diff"
+        ],
+        "b_issues": [
+          "The dry run lists every old report as archivable without checking that the uploads or existing archives are readable, so it can differ from the real run",
+          "lzma.LZMAError from a damaged LZMA entry is not caught and would abort the nightly run",
+          "An OSError while listing a kiln's reports is not caught, so it would stop the remaining kilns",
+          "Archive error handling is repeated in three places with different exception sets, so show can still end in a traceback on a corrupt entry",
+          "Reopens the archive once per report to verify it, and reports a harmless mid-run correction as a problem with exit status 1"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

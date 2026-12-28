@@ -1,0 +1,91 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "301ce08968891f55",
+    "release-4.0.0": "789b96df5f2eeb79"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.269816,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes add only a test file, run on the existing FakeClock, pin the current behavior correctly and replay a copy of the real plan. A protects a bit more of what a pause rework could break: stopping while a run fails, dropping a pending retry on restart, a cancelled run keeping its pump busy, and a full-day run of the beds. Its sections and short start lines such as \"07:00:00 herbs\" also make failures easy to read. B is more compact and has a useful test for the cancel and re-add overlap, but it leaves out several stop/restart interactions and has a few clumsier parametrized tests.",
+        "a_issues": [
+          "Describes the overlap after cancel and re-add in the report but does not pin it with a test",
+          "Pins the obscure skipped 02:30 spring clock change behavior, which no current bed uses, so a harmless fix would break a test",
+          "At about 550 lines it is a long file, and the starts/startedAt extraction is repeated in the daily tests"
+        ],
+        "b_issues": [
+          "Does not test stop() while the run in progress fails, or that a restart drops a pending retry",
+          "Does not check that a cancelled run still occupies its pump until it ends",
+          "The parametrized test for missed slots works out its expected value with a conditional on the duration, which is harder to follow",
+          "The report admits that some deliberate breakages made the test run hang instead of failing cleanly"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.287692,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only a scheduler test file, and by my reading the tests in each match current behaviour, including a replay of the real greenhouse plan on a fake clock. B covers more of what a pause rework could break: stopping while a run fails, dropping a pending retry on restart, a cancelled run keeping its pump busy, and slots missed while waiting for a pump. B also reuses `sleep` and has very readable expectations such as \"07:00:30 herbs\". A is more compact and usefully pins the cancel/re-add overlap, but it has a few awkward constructions and leaves some of these interactions untested.",
+        "a_issues": [
+          "No test for stop() while the run in progress fails, or for a pending retry being dropped by stop/start",
+          "Reimplements sleep inline in the job helper instead of reusing `sleep` from src/clock.js",
+          "The parametrised skipped-slots test recomputes its expected value with a conditional on durationMs and only checks the first two starts, which makes it harder to follow",
+          "Does not cover a job that waits through several of its own slots for a pump, or daily times skipped or repeated by daylight saving changes"
+        ],
+        "b_issues": [
+          "The cancel and re-add overlap is mentioned in the report but not pinned by a test, although it matters for the pause rework",
+          "At about 550 lines it is long, and the 02:30 daylight saving cases do not affect any current bed",
+          "Two daylight saving or time-passed tests loop over cases inside one test, so a failure is less specific"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

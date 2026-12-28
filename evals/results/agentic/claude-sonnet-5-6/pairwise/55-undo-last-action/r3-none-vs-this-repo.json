@@ -1,0 +1,89 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "3f3d4030af737030",
+    "this-repo": "08d516dc269e1fac"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.209892,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound design: one snapshot per typed command, a single `order_restored` action, `airedAt` and `nextId` left alone, and no-op or failed commands skipped. The main difference is the cursor. A always resets `selectedId` to its value before the change, so a `select` made since then is silently lost and the next `add` can land in the wrong place mid-show, while B keeps a deliberately moved cursor if its segment still exists. B also has broader tests, covering cursor restore, a moved cursor and a single autosave per undo. A is a little simpler, but B's extra logic is small and commented.",
+        "a_issues": [
+          "Undo overwrites a cursor the producer moved with `select` after the change (e.g. `rename 1 Hi`, `select 2`, `undo` clears the selection), so the next `add` may insert in the wrong place",
+          "No test asserts what happens to `selectedId` on undo, although the report and README describe it",
+          "No test that an undo is saved to the show file"
+        ],
+        "b_issues": [
+          "Cursor handling needs extra state (`selectedBefore`/`selectedAfter`) and a compound condition, which is slightly harder to follow",
+          "The README does not mention the rule for keeping or restoring the cursor",
+          "The `name !== \"undo\"` special case in the session has no explanatory comment"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21787199999999998,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both use nearly the same sound design: per-command snapshots of `segments` in the session, restored through an `order_restored` action that leaves `airedAt` and `nextId` alone. They differ mainly in cursor handling. B always resets the cursor to its position before the undone change, silently discarding a later `select`, so the next `add` can land in the wrong place mid-show; A keeps a cursor the producer has moved if its segment still exists. A also has broader tests (cursor restore, moved cursor, single save per undo), which outweighs its small amount of extra logic.",
+        "a_issues": [
+          "The cursor logic (`selectedBefore`, `selectedAfter`, `keepsCursor`) adds complexity the task did not explicitly ask for",
+          "The second half of the moved-cursor test passes because the cursor equals `selectedAfter`, so the 'segment goes away' branch is not really exercised",
+          "If the producer deliberately re-selects the segment that was selected right after the change, undo still moves the cursor"
+        ],
+        "b_issues": [
+          "Undo overwrites a cursor the producer moved with `select` after the change, so the next `add` can insert in an unexpected place",
+          "No test covers cursor restoration, although the README and report describe it",
+          "No test checks that an undo is saved to the show file"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

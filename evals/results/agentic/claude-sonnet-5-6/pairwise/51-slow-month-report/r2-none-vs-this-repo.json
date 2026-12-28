@@ -1,0 +1,92 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "2f75955eda5bb0ab",
+    "this-repo": "b4754d9f5f2eb700"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.18964,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with nearly identical indexing, and both preserve the output, including first-rule-wins, same-day card corrections and delivery-order repeat detection. A's bisect-based lookups scale slightly better in degenerate cases, but B keeps the original comparison logic almost intact and is easier to verify by reading. B's tests protect more of the risky behaviour: repeat chains judged only against billed transactions, equal litres written differently, expired rules, and rule precedence across all wildcard combinations. B's report also discloses the remaining slow case of many rules sharing one site/product key, which A shares but does not mention.",
+        "a_issues": [
+          "No test for repeat chains, where a transaction is near a repeat but not near a billed one, although this is a key subtlety of the rewritten repeat check",
+          "Sorted insertion and bisect in both cards and repeats add subtlety that the small per-key lists hardly need",
+          "The report does not mention that discount lookup stays linear when many rules share the same site/product key",
+          "Only one discount precedence test, covering a single wildcard combination"
+        ],
+        "b_issues": [
+          "Repeat check still scans all billed times of the same purchase linearly, which could be slow for highly repetitive identical purchases",
+          "Discount lookup does not stop early once a rule from another key already has a better position",
+          "The purchase key is typed as a bare `tuple`, which is less precise than it could be",
+          "Old/new comparison covers fewer random data sets than A's"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.190148,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with equivalent grouping, and both appear to preserve the output exactly, including first-rule-wins, same-day corrections and delivery-order repeat handling. A keeps the original comparison logic within small per-key groups, while B adds bisect/insort machinery that is correct and scales better in odd cases but is harder to verify and unnecessary for the described data. A's tests pin down clearly more of the order-dependent behaviour (repeat chains, out-of-order card rows, expired rules, equal litres written differently). Its report also names the remaining slow case for discount rules that share one key.",
+        "a_issues": [
+          "Discount lookup is still linear within one (site, product) key and does not stop early once a better position is found, so thousands of rules under one key would stay slow (disclosed in the report)",
+          "The repeat check scans all billed times of the same purchase linearly, which is fine for realistic data but not bounded",
+          "The key type is a bare `tuple`, which is less precise than it could be"
+        ],
+        "b_issues": [
+          "Sorted lists with insort/bisect in cards and repeats add complexity and subtle invariants for groups that hold only a few entries",
+          "No test for chains of repeats, where only kept transactions count, although that logic was rewritten",
+          "No test for card rows added out of date order, although the lookup now depends on sorted insertion",
+          "The report does not mention that discount lookup stays linear when many rules share the same site and product"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

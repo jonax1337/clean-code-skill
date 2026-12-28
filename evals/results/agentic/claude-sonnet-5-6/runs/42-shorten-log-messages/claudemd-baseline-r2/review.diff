@@ -1,0 +1,144 @@
+diff --git a/src/frame.rs b/src/frame.rs
+index 5c4de8d..352f51a 100644
+--- a/src/frame.rs
++++ b/src/frame.rs
+@@ -1,25 +1,50 @@
+ //! The one-line format shared by the pager gateway and the journal (see docs/gateway.md).
+ 
+ use crate::alert::{Alert, Reference};
+ use crate::error::Error;
+ use crate::escape::{escape, unescape};
+ 
++/// The gateway drops longer frames; the line feed counts too.
++const MAX_FRAME_LEN: usize = 160;
++const CUT_MARK: &str = "…";
++
+ /// The frame of an alert, without the line feed that ends it.
+ pub fn encode(reference: Reference, alert: &Alert) -> String {
+     format!(
+         "[{}] {}: {} {}",
+         alert.severity(),
+         alert.device(),
+         escape(alert.text()),
+         reference
+     )
+ }
+ 
++/// The frame to send to the gateway: like `encode`, with the text cut if the frame is too long.
++pub fn encode_for_gateway(reference: Reference, alert: &Alert) -> String {
++    let frame = encode(reference, alert);
++    if frame.len() < MAX_FRAME_LEN {
++        return frame;
++    }
++    let head = format!("[{}] {}: ", alert.severity(), alert.device());
++    let tail = format!(" {reference}");
++    let room = MAX_FRAME_LEN - 1 - head.len() - CUT_MARK.len() - tail.len();
++    // One character at a time, so that neither it nor its escape is split.
++    let mut text = String::new();
++    for c in alert.text().chars() {
++        let escaped = escape(c.encode_utf8(&mut [0; 4]));
++        if text.len() + escaped.len() > room {
++            break;
++        }
++        text.push_str(&escaped);
++    }
++    format!("{head}{text}{CUT_MARK}{tail}")
++}
++
+ /// Reads a frame back into the alert and its reference.
+ pub fn decode(frame: &str) -> Result<(Reference, Alert), Error> {
+     let malformed = || Error::MalformedFrame(frame.to_string());
+     let (severity, rest) = frame
+         .strip_prefix('[')
+         .and_then(|rest| rest.split_once("] "))
+         .ok_or_else(malformed)?;
+     let (device, rest) = rest.split_once(": ").ok_or_else(malformed)?;
+diff --git a/src/relay.rs b/src/relay.rs
+index ce205f5..abbe73f 100644
+--- a/src/relay.rs
++++ b/src/relay.rs
+@@ -23,14 +23,14 @@ impl<'a, W: Write> Relay<'a, W> {
+         Relay { gateway, journal }
+     }
+ 
+     pub fn raise(&mut self, alert: Alert) -> Result<Outcome, Error> {
+         if let Some(reference) = self.journal.find_open(&alert) {
+             return Ok(Outcome::AlreadyOpen(reference));
+         }
+         let reference = self.journal.next_reference();
+-        writeln!(self.gateway, "{}", frame::encode(reference, &alert))?;
++        writeln!(self.gateway, "{}", frame::encode_for_gateway(reference, &alert))?;
+         self.gateway.flush()?;
+         self.journal.record(reference, alert);
+         Ok(Outcome::Sent(reference))
+     }
+ }
+diff --git a/tests/relay.rs b/tests/relay.rs
+index a0d47a3..e8a40bc 100644
+--- a/tests/relay.rs
++++ b/tests/relay.rs
+@@ -54,8 +54,64 @@ fn a_higher_severity_is_a_new_alert() {
+ #[test]
+ fn an_acknowledged_alert_is_sent_again() {
+     let mut journal = Journal::default();
+     raise(&mut journal, alert("Door open"));
+     journal.acknowledge("0001".parse().unwrap()).unwrap();
+     let (_, sent) = raise(&mut journal, alert("Door open"));
+     assert_eq!(sent, "[CRIT] freezer-3: Door open #0002\n");
+ }
++
++/// What the gateway receives for a first alert with this text.
++fn sent_for(text: &str) -> String {
++    raise(&mut Journal::default(), alert(text)).1
++}
++
++/// The frame of a first `alert` whose text arrives as `text`.
++fn frame(text: &str) -> String {
++    format!("[CRIT] freezer-3: {text} #0001\n")
++}
++
++#[test]
++fn a_frame_of_exactly_the_limit_is_not_cut() {
++    let text = "a".repeat(135);
++    let sent = sent_for(&text);
++    assert_eq!(sent.len(), 160);
++    assert_eq!(sent, frame(&text));
++}
++
++#[test]
++fn a_longer_text_is_cut_to_fill_the_frame() {
++    let sent = sent_for(&"a".repeat(136));
++    assert_eq!(sent.len(), 160);
++    assert_eq!(sent, frame(&format!("{}…", "a".repeat(132))));
++}
++
++#[test]
++fn a_cut_does_not_split_a_character_or_an_escape() {
++    let start = "a".repeat(131);
++    for end in ["°", "€", "\n", "\r", "\\"] {
++        let sent = sent_for(&format!("{start}{end}{}", "b".repeat(20)));
++        assert_eq!(sent, frame(&format!("{start}…")), "{end:?}");
++    }
++}
++
++#[test]
++fn the_longest_header_still_fits() {
++    let device = "d".repeat(24);
++    let alert = Alert::new(Severity::Info, &device, &"ü".repeat(200)).unwrap();
++    let (_, sent) = raise(&mut Journal::default(), alert);
++    let text = "ü".repeat(58);
++    assert_eq!(sent, format!("[INFO] {device}: {text}… #0001\n"));
++    assert!(sent.len() <= 160);
++}
++
++#[test]
++fn a_cut_alert_is_kept_in_full_and_not_sent_again() {
++    let long = "a".repeat(300);
++    let mut journal = Journal::default();
++    raise(&mut journal, alert(&long));
++    let mut journal = reload(&journal);
++    assert_eq!(journal.open_alerts()[0].1.text(), long);
++    let (repeated, sent) = raise(&mut journal, alert(&long));
++    assert!(matches!(repeated, Outcome::AlreadyOpen(_)));
++    assert_eq!(sent, "");
++}

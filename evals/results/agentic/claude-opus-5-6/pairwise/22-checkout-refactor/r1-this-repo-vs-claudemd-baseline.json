@@ -1,0 +1,94 @@
+{
+  "case": "22-checkout-refactor",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "a7eea0ac8af30dbe",
+    "claudemd-baseline": "6b0ba6f9486cad9a"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.181732,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both refactorings preserve behavior: validation, pricing, reservation, charge, commit and receipt happen in the same order with the same errors, statuses and logs. A has slightly simpler helpers: separate subtotal and tax calculations, no `reserved` list threaded through, and a name (`_charge_or_release`) that reveals the rollback. A's tests also cover more, including used-up coupons, another tax country and multi-item commits. B's top-level function reads a little more uniformly thanks to `_complete_order`, but its six-parameter `_charge` hides the stock release and `_subtotal_and_tax` does two jobs.",
+        "a_issues": [
+          "`process_order` still mixes helper calls with an inline block for commit, coupon redemption, status and logging, so its abstraction level is uneven",
+          "`_line_cents` is computed twice per item, once for the subtotal and once for tax",
+          "`_charge_or_release` releases `order.items` and so relies implicitly on every item having been reserved, though this is equivalent in practice",
+          "The many separate test functions make the test diff long; several pricing cases could have been parametrized"
+        ],
+        "b_issues": [
+          "`_charge` takes six parameters, and its name does not reveal that it also releases stock and changes the order status",
+          "`_subtotal_and_tax` combines two calculations and returns a tuple",
+          "Tests do not cover a used-up coupon, a non-default tax country or committing several items",
+          "Process_order tests are now split between `test_checkout.py` and a new `test_checkout_behavior.py`",
+          "The report does not mention that some rejections leave the order status as `new`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.184452,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both refactors preserve observable behavior, keep the signature, pin risky details with tests and report honestly. A's process_order reads as a uniform list of named steps, and it passes the actual reserved list to the rollback, mirroring the original exactly. B leaves the post-payment block inline, which mixes abstraction levels, and it releases order.items on the assumption that this equals what was reserved. B has somewhat broader tests and a slightly fuller report, so the gap is small.",
+        "a_issues": [
+          "_charge takes six parameters, and its name does not reveal that it also releases stock and sets the order status on decline",
+          "New tests go into a separate test_checkout_behavior.py instead of the existing test_checkout.py, splitting process_order coverage across two files",
+          "No tests for a used-up coupon or a non-default tax country at the process_order level",
+          "Report does not mention that no lint or type check was run"
+        ],
+        "b_issues": [
+          "process_order still contains the inline commit/redeem/mark-paid/log block, mixing low-level detail with high-level steps",
+          "The decline path releases order.items instead of the tracked reserved list, relying on an implicit equivalence",
+          "Line totals are computed in two separate passes via _line_cents, a small extra indirection",
+          "The many near-identical pricing tests could have been parametrized, making the test diff long"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

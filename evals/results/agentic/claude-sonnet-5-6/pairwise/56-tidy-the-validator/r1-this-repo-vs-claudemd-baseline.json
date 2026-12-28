@@ -1,0 +1,98 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "6e32824d681fc8b3",
+    "claudemd-baseline": "dfe031db090e7b20"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.319944,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split the function into near-identical ordered `RULES` pipelines, and as far as I can trace both preserve problems, order, exceptions and the in-place sail number tidying. A pins more of the boundaries a refactor could break: turning 19 on the first day, a certificate ending on the last day, and a blank versus missing sail number. It also shares the date parsing and the format problems instead of repeating them. B is slightly easier to extend, thanks to its in-code note on adding a rule and its terse `_error`/`_warning` helpers, but its tests leave some of those edges open.",
+        "a_issues": [
+          "`_crew_members` uses `born is None` for both a missing and an unreadable date, so the reader has to untangle `birth_date and born is None`",
+          "Small helpers sit at the bottom of the module, and `RULES` sits between the rules and `_fee`, so reading means some jumping around",
+          "The code comment on `RULES` explains the order but not how to add a rule; that is only in the report",
+          "The new test helpers are defined in the middle of `tests/test_validation.py`, and `results` overlaps with the existing `codes` helper",
+          "No test pins that a bad skipper birth date still lets the licence check run"
+        ],
+        "b_issues": [
+          "Tests miss the junior age boundary (19 on the first day), so an off-by-one in the half-fee rule would go unnoticed",
+          "The certificate boundary on the last day and the expired-certificate message are not pinned, nor is an empty-string sail number",
+          "The try/except date parsing and the licence format problem are duplicated between skipper and crew",
+          "`_check_crew_member` is still a fairly long function mixing name, age and licence rules",
+          "Validation tests are split over two files, with a second `codes` helper that returns something different from the existing one",
+          "The report does not mention that a missing or unreadable `received` also crashes the batch"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.312712,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into an ordered `RULES` list with a separate fee step, and from reading the code both preserve messages, order, the in-place sail number tidying and the exceptions. A is a little easier to extend: its `check_*` names are clear, `_error`/`_warning` cut noise, and `RULES` sits right above `validate_entry` with a comment on how to add a rule and why the fee is not listed. B has stronger boundary tests and a slightly fuller report, but its code is more scattered, with noun-named rules, `RULES` in the middle of the file and many small helpers at the bottom. The gap is small, and either would be safe to merge.",
+        "a_issues": [
+          "The tests miss some boundaries: a certificate expiring exactly on the last day, and a sailor turning 19 on the first day for the junior fee",
+          "The class_missing and class_unknown test only checks that one problem is returned, not its content",
+          "`_check_crew_member` is still fairly long and mixes name, age and licence checks",
+          "The report does not mention that a missing or unreadable `received` also raises",
+          "The new tests go in a second validation test file next to the existing `test_validation.py`"
+        ],
+        "b_issues": [
+          "Rule functions have bare noun names such as `_skipper`, `_fee` and `_contact`, which say less than `check_*`",
+          "`RULES` sits mid-file between the rules and the fee, with shared helpers at the bottom, so the reader jumps around",
+          "The crew loop parses the birth date and handles the format error itself, then passes `born` to `_crew_age`, which splits the date logic awkwardly",
+          "No test pins the relative order of the weight and certificate rules",
+          "Test helpers are defined in the middle of the test file, and several parametrized lines are very long"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

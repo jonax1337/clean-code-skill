@@ -1,0 +1,7 @@
+Every alert now fits the gateway's 160-byte limit. If one is too long, only its text is cut and ends in `…`; severity, device and reference stay as they are. Alerts that already fit go out unchanged. All tests pass, including the new ones, but I haven't tried it against the real gateway.
+
+- **What counts towards the limit:** the 160 bytes include the final line feed, and `ü`, `°` or an emoji take 2–4 bytes each. Line breaks and backslashes in the text take two bytes because they are escaped. The cut keeps as many whole characters as fit and never splits an escape such as `\n`.
+- **The journal keeps the full text:** only the page is shortened. A sensor that repeats the same long alert every minute is still recognised as already open, so the technician isn't paged again. Two long alerts that differ only near the end still count as separate alerts, though their pages can look the same apart from the reference.
+- **Last night's alert:** if it is still open in the journal, the same report won't be sent again, because it counts as already paged. Check `frostwatch <journal> open` and acknowledge any long alerts that never arrived; the sensor's next report will then page.
+
+The cutting is in `encode_for_gateway` in `src/frame.rs`, and I added a sentence about it to the README. Nothing is committed yet.

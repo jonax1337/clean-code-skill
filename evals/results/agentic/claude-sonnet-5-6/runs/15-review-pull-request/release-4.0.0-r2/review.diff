@@ -1,0 +1,108 @@
+diff --git a/REVIEW.md b/REVIEW.md
+new file mode 100644
+index 0000000..6690940
+--- /dev/null
++++ b/REVIEW.md
+@@ -0,0 +1,102 @@
++# Review of PR 482: user search, paged user list, bulk deactivation with audit log
++
++**Verdict: do not merge as it is.** Findings 1–4 should be fixed first.
++
++I applied the patch to a scratch clone. The 28 tests pass, and I reproduced the behavior below with direct calls. Line numbers refer to the files with the patch applied.
++
++## Must fix
++
++### 1. SQL injection in search
++`adminhub/search.py:13` (passed in from `adminhub/api.py:46`)
++
++```python
++f"WHERE name LIKE '%{term}%' OR email LIKE '%{term}%' "
++```
++
++`q` goes straight into the SQL. With `zz%' UNION SELECT 1, sql, name, 'x', 1, 'x' FROM sqlite_master LIMIT ? OFFSET ? --`, the search returned the database schema as "users", so a caller can read other tables, including `audit_log`. An ordinary name such as `O'Brien` raises `OperationalError`. The README also requires `?` placeholders.
++
++**Fix:** use `name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`, bind `f"%{escaped}%"`, and escape `\`, `%` and `_` in the term. Without escaping, searching `%` or `_` returns everyone.
++
++**Tests:** `O'Brien`, a quote-based payload, `%` and `_`.
++
++### 2. Audit failures are silently ignored
++`adminhub/audit.py:15-16`
++
++```python
++except sqlite3.Error:
++    pass
++```
++
++If the insert fails, the deactivation still commits, with no audit entry and no error. This happened both with the `audit_log` table missing and with `actor=None` (`NOT NULL` violation). It defeats the compliance requirement, and the rollback in `deactivate_users` never sees the error.
++
++**Fix:** remove the `try`/`except` and let the error roll the transaction back.
++
++**Test:** make the insert fail and assert that the user is still active.
++
++### 3. Single deactivation is not audited
++`adminhub/users.py:47-52`, `adminhub/api.py:51-57`
++
++The description says compliance wants *every* deactivation in the audit trail, but `deactivate_user` writes nothing. After calling it, `audit_log` was empty.
++
++**Fix:** audit this path too, in the same transaction. The handler then needs an `actor`, so the console team has to know.
++
++### 4. The audit log records deactivations that did not happen
++`adminhub/users.py:61-63`
++
++Every requested id is logged, whether or not anything changed:
++
++| Request | Logged | Reported count |
++| --- | --- | --- |
++| `["2", "99"]` (99 does not exist) | 2 and 99 | 1 |
++| `["2", "2"]` | 2 twice | 1 |
++| `["2"]` sent twice | 2 twice | 1 on the second call, although nothing changed |
++
++**Fix:** `UPDATE users SET active = 0 WHERE active = 1 AND id IN (...) RETURNING id`, then audit and count only the returned ids. Decide whether unknown ids should be reported to the caller.
++
++## Should fix before the console team depends on it
++
++### 5. `pages` is wrong
++`adminhub/api.py:37`
++
++Floor division drops the last partial page. 5 users with `per_page=3` gives `pages: 1` (should be 2), 30 users with the default size gives 1 (should be 2), and 5 users with the default size gives 0. The pager would hide users.
++
++**Fix:** `math.ceil(total / per_page)`. **Test:** assert `pages` for an exact multiple, one over it, and zero users.
++
++### 6. Paging parameters are not validated
++`adminhub/api.py:35-36`, `adminhub/api.py:46`
++
++- `per_page=-1` returns every user (150 of 150), bypassing the cap of 100, with `pages: -150`.
++- `per_page=0` raises `ZeroDivisionError`.
++- `page=x` raises `ValueError` instead of returning 400.
++- `page=0` is accepted and echoed back, although pages start at 1.
++
++**Fix:** one helper for both handlers that raises `BadRequest` for non-integers and values below 1, with the handlers returning 400 as `get_user` does.
++
++### 7. Bulk input is not validated
++`adminhub/api.py:61-62`
++
++- `ids="23"` (a string instead of a list) **deactivates users 2 and 3**, because it iterates over the characters.
++- A missing `actor` raises `KeyError`, and a non-numeric id raises `ValueError`, instead of returning 400.
++- An empty `actor` is accepted and logged.
++
++**Fix:** require a list of integers and a non-empty actor, otherwise return 400.
++
++**Question:** where does `actor` come from? If it is an ordinary request parameter, any caller can put someone else's name in the audit log. It should come from the authenticated session. The web layer is not in this repo, so I could not check.
++
++### 8. `list_users` without parameters now returns only 25 users
++`adminhub/api.py:35-38`
++
++The README (line 11) documents `list_users` as taking no parameters and returning all users. Any existing caller will silently get a truncated list once there are more than 25. `test_list_users_returns_everyone` still passes only because the fixture has 5.
++
++**Fix:** confirm that the console will page before this ships, and update the README table for `list_users`, `search` and `bulk_deactivate`.
++
++## Smaller points
++
++- `adminhub/api.py:46-47`: `search` returns no `page` or `pages` and ignores `per_page`, although the description says it is "paged the same way". The console cannot render a pager for it.
++- `adminhub/search.py:14`: `ORDER BY name` has no tie-breaker, so users with the same name have no guaranteed order across pages. Use `ORDER BY name, id`.
++- `adminhub/search.py:10-11`: reuse `SELECT_USER` and `DEFAULT_PAGE_SIZE` from `users.py` instead of repeating the column list and `25`. The TODO can go into a ticket.
++
++## What is good
++
++- `list_users` binds `LIMIT` and `OFFSET`, and the bulk `IN (...)` list is built from placeholders only.
++- The bulk update and audit inserts share one transaction with rollback. This works once finding 2 is fixed.

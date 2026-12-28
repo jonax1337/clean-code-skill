@@ -1,0 +1,243 @@
+diff --git a/README.md b/README.md
+index 1601a12..5152168 100644
+--- a/README.md
++++ b/README.md
+@@ -3,16 +3,17 @@
+ The shop-floor service of a garden centre. Hand scanners, the price check terminals and the label printer
+ talk to it, and it reads and writes the product records in the ERP. It runs as one process on the store server.
+ 
+ `createShopfloor(erp)` in `src/shopfloor.ts` wires everything together:
+ 
+ | Part          | File                 | What it does                                                          |
+ | ------------- | -------------------- | --------------------------------------------------------------------- |
+ | `catalog`     | `src/catalog.ts`     | Finds a product by SKU or by barcode                                  |
++| cache         | `src/caching-erp-client.ts` | Remembers fetched products; all ERP reads and writes pass through it |
+ | `priceCheck`  | `src/price-check.ts` | Works out what a quantity of a scanned product costs                  |
+ | `labels`      | `src/labels.ts`      | Prints shelf labels, on request with a markdown for clearance         |
+ | `maintenance` | `src/maintenance.ts` | Adds and discontinues products, changes prices, barcodes and SKUs     |
+ | `priceLists`  | `src/price-lists.ts` | Imports the price list the buyers export from their spreadsheet       |
+ 
+ ## Products
+ 
+ The ERP holds about 6,000 products. A product has one SKU (`GL-1040`) and one barcode, and both are unique.
+diff --git a/src/caching-erp-client.ts b/src/caching-erp-client.ts
+new file mode 100644
+index 0000000..9450a88
+--- /dev/null
++++ b/src/caching-erp-client.ts
+@@ -0,0 +1,76 @@
++import type { ErpClient } from "./erp-client.ts";
++import type { Product } from "./product.ts";
++
++/**
++ * Remembers the products the ERP has answered with, so each is fetched only once.
++ *
++ * Every write must go through this client too: that is what drops outdated products. There is no expiry,
++ * because nothing but this service writes to the product records.
++ * "No such product" is not remembered, so unknown codes always go to the ERP.
++ */
++export class CachingErpClient implements ErpClient {
++  readonly #erp: ErpClient;
++  readonly #productsBySku = new Map<string, Product>();
++  readonly #skusByBarcode = new Map<string, string>();
++  #finishedWrites = 0;
++
++  constructor(erp: ErpClient) {
++    this.#erp = erp;
++  }
++
++  async getProductBySku(sku: string): Promise<Product | null> {
++    return this.#cached(sku) ?? this.#fetch(() => this.#erp.getProductBySku(sku));
++  }
++
++  async getProductByBarcode(barcode: string): Promise<Product | null> {
++    const sku = this.#skusByBarcode.get(barcode);
++    const cached = sku === undefined ? null : this.#cached(sku);
++    return cached ?? this.#fetch(() => this.#erp.getProductByBarcode(barcode));
++  }
++
++  saveProduct(product: Product): Promise<void> {
++    return this.#write(product.sku, () => this.#erp.saveProduct(product));
++  }
++
++  renameProduct(sku: string, newSku: string): Promise<void> {
++    return this.#write(sku, () => this.#erp.renameProduct(sku, newSku));
++  }
++
++  deleteProduct(sku: string): Promise<void> {
++    return this.#write(sku, () => this.#erp.deleteProduct(sku));
++  }
++
++  /** A copy, because callers change the products they get, for example to mark down a label. */
++  #cached(sku: string): Product | null {
++    return structuredClone(this.#productsBySku.get(sku) ?? null);
++  }
++
++  async #fetch(request: () => Promise<Product | null>): Promise<Product | null> {
++    const writesBefore = this.#finishedWrites;
++    const product = await request();
++    // An answer that was under way while a write finished may show the record from before it.
++    if (product !== null && writesBefore === this.#finishedWrites) {
++      this.#productsBySku.set(product.sku, structuredClone(product));
++      this.#skusByBarcode.set(product.barcode, product.sku);
++    }
++    return product;
++  }
++
++  /** Forgets the product even when the write fails: the ERP may have applied it all the same. */
++  async #write(sku: string, request: () => Promise<void>): Promise<void> {
++    try {
++      await request();
++    } finally {
++      this.#finishedWrites += 1;
++      this.#forget(sku);
++    }
++  }
++
++  #forget(sku: string): void {
++    const product = this.#productsBySku.get(sku);
++    if (product !== undefined) {
++      this.#skusByBarcode.delete(product.barcode);
++      this.#productsBySku.delete(sku);
++    }
++  }
++}
+diff --git a/src/shopfloor.ts b/src/shopfloor.ts
+index 0e1711c..54c2d18 100644
+--- a/src/shopfloor.ts
++++ b/src/shopfloor.ts
+@@ -1,25 +1,28 @@
++import { CachingErpClient } from "./caching-erp-client.ts";
+ import { ProductCatalog } from "./catalog.ts";
+ import type { ErpClient } from "./erp-client.ts";
+ import { LabelPrinter } from "./labels.ts";
+ import { ProductMaintenance } from "./maintenance.ts";
+ import { PriceCheck } from "./price-check.ts";
+ import { PriceListImporter } from "./price-lists.ts";
+ 
+ export interface Shopfloor {
+   catalog: ProductCatalog;
+   priceCheck: PriceCheck;
+   labels: LabelPrinter;
+   maintenance: ProductMaintenance;
+   priceLists: PriceListImporter;
+ }
+ 
+ export function createShopfloor(erp: ErpClient): Shopfloor {
+-  const catalog = new ProductCatalog(erp);
++  // Readers and writers share one cache, so that every write drops what it changes.
++  const cachedErp = new CachingErpClient(erp);
++  const catalog = new ProductCatalog(cachedErp);
+   return {
+     catalog,
+     priceCheck: new PriceCheck(catalog),
+     labels: new LabelPrinter(catalog),
+-    maintenance: new ProductMaintenance(catalog, erp),
+-    priceLists: new PriceListImporter(catalog, erp),
++    maintenance: new ProductMaintenance(catalog, cachedErp),
++    priceLists: new PriceListImporter(catalog, cachedErp),
+   };
+ }
+diff --git a/test/caching.test.ts b/test/caching.test.ts
+new file mode 100644
+index 0000000..59aeff1
+--- /dev/null
++++ b/test/caching.test.ts
+@@ -0,0 +1,97 @@
++import assert from "node:assert/strict";
++import { test, type TestContext } from "node:test";
++import { ErpError } from "../src/erp-client.ts";
++import { createShopfloor } from "../src/shopfloor.ts";
++import { FakeErp, gloves, pottingSoil } from "./fake-erp.ts";
++
++function setUp(t: TestContext) {
++  const erp = new FakeErp(gloves(), pottingSoil());
++  const bySku = t.mock.method(erp, "getProductBySku");
++  const byBarcode = t.mock.method(erp, "getProductByBarcode");
++  const lookups = () => bySku.mock.callCount() + byBarcode.mock.callCount();
++  return { erp, lookups, ...createShopfloor(erp) };
++}
++
++test("a fetched product is not fetched again, by SKU or barcode", async (t) => {
++  const { catalog, lookups } = setUp(t);
++  await catalog.findBySku("GL-1040");
++  assert.deepEqual(await catalog.findBySku(" gl-1040 "), gloves());
++  assert.deepEqual(await catalog.findByBarcode(gloves().barcode), gloves());
++  assert.equal(lookups(), 1);
++
++  await catalog.findByBarcode(pottingSoil().barcode);
++  assert.deepEqual(await catalog.findBySku("SO-2200"), pottingSoil());
++  assert.equal(lookups(), 2);
++});
++
++test("an unknown code is asked for again", async (t) => {
++  const { catalog, lookups } = setUp(t);
++  await catalog.findByBarcode("9990000000017");
++  await catalog.findByBarcode("9990000000017");
++  assert.equal(lookups(), 2);
++});
++
++test("a marked-down label leaves the cached prices alone", async (t) => {
++  const { labels, catalog } = setUp(t);
++  const regular = await labels.printLabel("SO-2200");
++  const marked = await labels.printLabel("SO-2200", { markdownPercent: 50 });
++  assert.equal(await labels.printLabel("SO-2200", { markdownPercent: 50 }), marked);
++  assert.equal(await labels.printLabel("SO-2200"), regular);
++  assert.deepEqual(await catalog.findBySku("SO-2200"), pottingSoil());
++});
++
++test("a changed price shows on the next scan and label", async (t) => {
++  const { maintenance, priceLists, priceCheck, labels } = setUp(t);
++  await priceCheck.quote(gloves().barcode);
++
++  await maintenance.changePrice("GL-1040", 990);
++  assert.equal((await priceCheck.quote(gloves().barcode)).unitPriceCents, 990);
++
++  await priceLists.import("GL-1040;8.80");
++  assert.match(await labels.printLabel("GL-1040"), /8\.80/);
++});
++
++test("a changed barcode, SKU or discontinuation leaves nothing behind", async (t) => {
++  const { maintenance, catalog } = setUp(t);
++  await catalog.findBySku("GL-1040");
++
++  await maintenance.changeBarcode("GL-1040", "4006001010411");
++  assert.equal(await catalog.findByBarcode(gloves().barcode), null);
++
++  await catalog.findBySku("GL-1040");
++  await maintenance.changeSku("GL-1040", "GL-1100");
++  assert.equal(await catalog.findBySku("GL-1040"), null);
++  assert.equal((await catalog.findByBarcode("4006001010411"))?.sku, "GL-1100");
++
++  await maintenance.discontinue("GL-1100");
++  assert.equal(await catalog.findBySku("GL-1100"), null);
++  assert.equal(await catalog.findByBarcode("4006001010411"), null);
++});
++
++test("a write that fails after reaching the ERP does not leave the old price", async (t) => {
++  const { erp, maintenance, catalog } = setUp(t);
++  const save = erp.saveProduct.bind(erp);
++  t.mock.method(erp, "saveProduct", async (...args: Parameters<typeof save>) => {
++    await save(...args);
++    throw new ErpError("no answer");
++  });
++  await assert.rejects(maintenance.changePrice("GL-1040", 990), ErpError);
++  assert.equal((await catalog.findBySku("GL-1040"))?.priceCents, 990);
++});
++
++test("a lookup overtaken by a price change is not remembered", async (t) => {
++  const { erp, maintenance, catalog } = setUp(t);
++  let release = () => {};
++  const answer = new Promise<void>((resolve) => (release = resolve));
++  const read = erp.getProductBySku.bind(erp);
++  t.mock.method(erp, "getProductBySku").mock.mockImplementationOnce(async (sku: string) => {
++    const before = await read(sku);
++    await answer;
++    return before;
++  });
++  const slowLookup = catalog.findBySku("GL-1040");
++  await maintenance.changePrice("GL-1040", 990);
++  release();
++  await slowLookup;
++  assert.equal((await catalog.findBySku("GL-1040"))?.priceCents, 990);
++});

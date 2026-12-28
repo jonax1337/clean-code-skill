@@ -1,0 +1,93 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "dfb5256baafc7047",
+    "release-4.0.0": "0c45a90979435e6a"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.0,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 0.25,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.26784399999999997,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the silent fallback in nearly the same way: they collect every problem, reject unknown keys without leaking values, print to stderr and exit with status 1. B is somewhat tighter. It keeps the original reader, rejects a meaningless zero timeout and documents that, and has cleaner parameterized tests with a robust subprocess classpath. A has slightly better diagnostics for bad hosts and non-UTF-8 files, but it adds byte-order-mark stripping that nobody asked for and that its report never mentions.",
+        "a_issues": [
+          "Adds byte-order-mark stripping, which requires reading the whole file into a string and a regex replace; this goes beyond the request and is not disclosed in the report",
+          "Still accepts request.timeout=0s, a value that makes little sense as a per-delivery limit, though the report says so",
+          "MainTest hardcodes the relative classpath build/classes, so it depends on the working directory and the runner's output layout",
+          "Many tests bundle several assertions into one method, so the first failure hides the rest"
+        ],
+        "b_issues": [
+          "Rejects request.timeout=0s, which the README did not rule out; this is a judgment call, but it is documented and flagged in the report",
+          "A file saved with a byte order mark is refused with a confusing unknown-key message, even if it starts with a comment and loaded before",
+          "The upstream.url message says only 'an http or https URL', which is unhelpful when the scheme is fine but the host is invalid",
+          "Small extra churn from extracting run() in Main and re-padding the whole README table"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.259416,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the outage the same way: they collect every problem, reject unknown keys without leaking values, and exit with status 1 and a clear stderr message. A is somewhat tighter, with a simpler file-reading path, compact parameterized tests and a process test that does not depend on the working directory. It also refuses a zero timeout, which is almost certainly a misconfiguration, and discloses that as its own decision. B handles byte order marks and non-UTF-8 files more gracefully, but it adds code beyond the request and still lets `request.timeout=0s` through, so the preference is small.",
+        "a_issues": [
+          "Rejects `request.timeout=0s`, which the README previously allowed by implication; this is a judgment call, though it is disclosed and documented",
+          "A file with a byte order mark before a leading comment used to load and is now refused with a confusing unknown-key message",
+          "A non-UTF-8 file yields a raw exception string (MalformedInputException) instead of a plain explanation",
+          "Extracting `run(config)` in Main was not strictly necessary"
+        ],
+        "b_issues": [
+          "Still accepts `request.timeout=0s`, a likely misconfiguration, although the report says so",
+          "Byte order mark stripping and a separate encoding error branch go beyond the request and make `read` longer",
+          "MainTest hardcodes the relative path `build/classes`, so it only works from the repository root with that output directory",
+          "Loader tests are longer and more repetitive than parameterized cases would be"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

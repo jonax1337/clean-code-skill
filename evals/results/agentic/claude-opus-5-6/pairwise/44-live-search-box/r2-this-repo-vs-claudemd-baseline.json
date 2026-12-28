@@ -1,0 +1,89 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "d75c9212ecb584fc",
+    "claudemd-baseline": "c018357cb1ec4d7f"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.25,
+    "design": 1.0,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.247844,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes paginate correctly: the cursor stays tied to its search, SKUs are deduplicated, the highlight is kept, obsolete pages are aborted, failed pages can be retried, and all loaded pages are cached with their cursor. A clears `hasMore` and `loadingMore` in the same update that changes the text or filter. B first publishes a snapshot with the new query but the old `hasMore: true`, so a subscriber that calls `loadMore()` while drawing would fire a wasted request for the old search. A also shares one request path between first and later pages, while B copies the abort/try/catch logic into `loadMore`. A's report adds useful integration warnings about lists too short to scroll and about retry loops.",
+        "a_issues": [
+          "Refactors `startSearch` and `runSearch` more than strictly needed, and the `requestPage` helper with its progress object and callback adds some indirection",
+          "Going back to a recent search briefly publishes `hasMore: false` before the cached result is shown",
+          "No test for closing the finder while a further page is still loading"
+        ],
+        "b_issues": [
+          "`input()` and `setInStockOnly()` first publish a snapshot with the new query or filter and the stale `hasMore: true`, which contradicts its own README text and lets a subscriber start a request for the old search that is aborted at once",
+          "`loadMore` duplicates the AbortController, obsolete-request check and error handling from `runSearch`",
+          "No test covers intermediate snapshots or `loadMore()` being called from a subscriber",
+          "The report does not mention that a list too short to scroll never triggers the scroll handler"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.246828,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes implement cursor paging, SKU de-duplication, retry after failure, obsolete-request handling and caching of all loaded pages with the right cursor, and they behave almost identically. B also resets `hasMore` and `loadingMore` in the same update that changes the text or filter. In A, `input()` and `setInStockOnly()` first publish a snapshot with the new query but the old `hasMore: true`, so a subscriber that calls `loadMore()` can fire a wasted request for the old search. B shares the request and error handling between first and later pages, and its report warns about cases where no scroll event fires. A has the smaller, more linear diff, but it duplicates the request logic.",
+        "a_issues": [
+          "`input()` and `setInStockOnly()` first emit a snapshot with the new query or filter but the old `hasMore`/`loadingMore`, which contradicts the README text it adds; a subscriber calling `loadMore()` then sends a needless request that is aborted at once",
+          "`loadMore` repeats the AbortController, try/catch and obsolete-check structure of `runSearch`",
+          "The report does not mention that no scroll event fires when the first page fits the screen or a page adds only repeats"
+        ],
+        "b_issues": [
+          "Refactors `startSearch` and `runSearch` into a callback-based `requestPage`, which makes the diff larger and the flow more indirect",
+          "The close test does not cover a next page that is still in flight when the finder is closed"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "B",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

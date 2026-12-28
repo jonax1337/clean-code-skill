@@ -1,0 +1,276 @@
+diff --git a/README.md b/README.md
+index fe08388..0010fb6 100644
+--- a/README.md
++++ b/README.md
+@@ -14,16 +14,17 @@ npm start -- shows/late-shift.json [playout.log]
+ | `show` | Print the running order with planned times |
+ | `add <kind> <m:ss> <title>` | Add a segment after the selected one, or at the end |
+ | `remove <id> [<id> ...]` | Remove one or more segments |
+ | `move <id> up\|down` | Move a segment by one place |
+ | `rename <id> <title>` | Change a segment's title |
+ | `length <id> <m:ss>` | Change a segment's planned length |
+ | `select <id>` | Select the segment that `add` inserts after |
+ | `opener` | Put the hour opener (jingle, news, weather) at the top |
++| `undo` | Take back the last change to the running order; repeat to go further back |
+ | `help` | List the commands |
+ 
+ Kinds are `music`, `talk`, `news` and `jingle`.
+ 
+ ## How it works
+ 
+ One line of input is one command. `src/session.ts` looks it up in the table in `src/commands.ts`, and the
+ command dispatches actions to the store (`src/store.ts`). All state changes go through the reducer in
+@@ -35,16 +36,20 @@ The state holds three kinds of things:
+ - `selectedId` is the cursor. Moving it does not change the show.
+ - `airedAt` is what the studio's playout system reported as broadcast. It is a record of what happened, and the
+   royalty statement is made from it.
+ 
+ The playout system runs on its own and appends to its log while the producer is typing. The editor catches up
+ with that log before each command (`src/playout.ts`). Playout knows a segment by its id only, so an id is never
+ given out twice, not even when its segment is gone from the running order.
+ 
++`undo` takes back one line of input at a time, so all of an `opener` or a `remove 1 2 3` goes in one step. It
++restores the segments and the cursor, never `airedAt`: a segment stays on record as aired even if `undo` takes it
++out of the running order. Moving the cursor is not a step. The history lasts until the editor is closed.
++
+ The show file is saved after every change (`src/show-file.ts`), so a crashed laptop loses nothing.
+ 
+ ## Setup and tests
+ 
+ ```
+ npm install
+ npm test            # node --test
+ npm run typecheck   # tsc --noEmit
+diff --git a/src/commands.ts b/src/commands.ts
+index e4fd5e8..b449bd4 100644
+--- a/src/commands.ts
++++ b/src/commands.ts
+@@ -4,16 +4,24 @@ import { SEGMENT_KINDS } from "./state.ts";
+ import type { AppState, Segment, SegmentDraft, SegmentKind } from "./state.ts";
+ import type { Store } from "./store.ts";
+ 
+ /** What a command works with. */
+ export interface Editor {
+   readonly store: Store;
+   /** When the show goes on air, as `HH:MM`. */
+   readonly startsAt: string;
++  /** The changes that can be taken back, the latest last. */
++  readonly history: Change[];
++}
++
++/** One line of input that changed the running order, and what was there before it. */
++export interface Change {
++  readonly line: string;
++  readonly before: AppState;
+ }
+ 
+ export interface Command {
+   readonly usage: string;
+   readonly summary: string;
+   /** Carries the command out and returns the reply for the producer. */
+   run(editor: Editor, args: readonly string[]): string;
+ }
+@@ -38,16 +46,17 @@ export const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+   ["move", { usage: "move <id> up|down", summary: "Move a segment by one place", run: move }],
+   ["rename", { usage: "rename <id> <title>", summary: "Change a segment's title", run: rename }],
+   ["length", { usage: "length <id> <m:ss>", summary: "Change a segment's planned length", run: changeLength }],
+   ["select", { usage: "select <id>", summary: "Select the segment that add inserts after", run: select }],
+   [
+     "opener",
+     { usage: "opener", summary: "Put the hour opener (jingle, news, weather) at the top", run: insertOpener },
+   ],
++  ["undo", { usage: "undo", summary: "Take back the last change to the running order", run: undo }],
+   ["help", { usage: "help", summary: "List the commands", run: help }],
+ ]);
+ 
+ function show({ store, startsAt }: Editor): string {
+   return formatRunningOrder(store.getState(), startsAt);
+ }
+ 
+ function add({ store }: Editor, args: readonly string[]): string {
+@@ -124,16 +133,26 @@ function select({ store }: Editor, args: readonly string[]): string {
+ 
+ function insertOpener({ store }: Editor): string {
+   HOUR_OPENER.forEach((draft, index) => {
+     store.dispatch({ type: "segment_added", draft, index });
+   });
+   return "Added the hour opener";
+ }
+ 
++function undo({ store, history }: Editor): string {
++  const change = history.pop();
++  if (change === undefined) {
++    throw new UserError("There is nothing to undo");
++  }
++  const { segments, selectedId } = change.before;
++  store.dispatch({ type: "running_order_restored", segments, selectedId });
++  return `Undone: ${change.line}`;
++}
++
+ function help(): string {
+   const commands = [...COMMANDS.values()];
+   const width = Math.max(...commands.map(({ usage }) => usage.length));
+   return commands.map(({ usage, summary }) => `${usage.padEnd(width)}  ${summary}`).join("\n");
+ }
+ 
+ function findSegment(state: AppState, idText: string): Segment {
+   const segment = state.segments.find(({ id }) => String(id) === idText);
+diff --git a/src/session.ts b/src/session.ts
+index d6b9973..ffd2185 100644
+--- a/src/session.ts
++++ b/src/session.ts
+@@ -4,27 +4,33 @@ import { UserError } from "./errors.ts";
+ import type { Store } from "./store.ts";
+ 
+ export interface Session {
+   /** Carries out one line of input and returns the reply. Mistakes in the input are part of the reply. */
+   execute(line: string): string;
+ }
+ 
+ export function createSession(store: Store, startsAt: string): Session {
+-  const editor: Editor = { store, startsAt };
++  const editor: Editor = { store, startsAt, history: [] };
+ 
+   return {
+     execute(line) {
+       const [name = "", ...args] = line.trim().split(/\s+/);
+       const command = COMMANDS.get(name);
+       if (command === undefined) {
+         return `Unknown command "${name}", try help`;
+       }
++      const before = store.getState();
+       try {
+-        return command.run(editor, args);
++        const reply = command.run(editor, args);
++        // A whole line is one step, however many actions it took. Undoing is not a step of its own.
++        if (name !== "undo" && store.getState().segments !== before.segments) {
++          editor.history.push({ line: line.trim(), before });
++        }
++        return reply;
+       } catch (error) {
+         if (error instanceof UserError) {
+           return error.message;
+         }
+         throw error;
+       }
+     },
+   };
+diff --git a/src/state.ts b/src/state.ts
+index 056af3e..fe8859e 100644
+--- a/src/state.ts
++++ b/src/state.ts
+@@ -21,16 +21,17 @@ export interface AppState {
+ }
+ 
+ export type Action =
+   | { type: "segment_added"; draft: SegmentDraft; index: number }
+   | { type: "segment_removed"; id: number }
+   | { type: "segment_moved"; id: number; by: -1 | 1 }
+   | { type: "segment_changed"; id: number; changes: Partial<Pick<Segment, "title" | "seconds">> }
+   | { type: "segment_selected"; id: number }
++  | { type: "running_order_restored"; segments: readonly Segment[]; selectedId: number | null }
+   | { type: "segment_aired"; id: number; at: string };
+ 
+ export function reduce(state: AppState, action: Action): AppState {
+   switch (action.type) {
+     case "segment_added": {
+       const segment = { id: state.nextId, ...action.draft };
+       return {
+         ...state,
+@@ -42,16 +43,19 @@ export function reduce(state: AppState, action: Action): AppState {
+     case "segment_removed":
+       return withoutSegment(state, action.id);
+     case "segment_moved":
+       return withMovedSegment(state, action.id, action.by);
+     case "segment_changed":
+       return withChangedSegment(state, action.id, action.changes);
+     case "segment_selected":
+       return state.selectedId === action.id ? state : { ...state, selectedId: action.id };
++    case "running_order_restored":
++      // Only these two go back: what has aired stays on record, and nextId never hands out an id again.
++      return { ...state, segments: action.segments, selectedId: action.selectedId };
+     case "segment_aired":
+       if (state.airedAt[action.id] === action.at) {
+         return state;
+       }
+       return { ...state, airedAt: { ...state.airedAt, [action.id]: action.at } };
+   }
+ }
+ 
+diff --git a/test/undo.test.ts b/test/undo.test.ts
+new file mode 100644
+index 0000000..12292cd
+--- /dev/null
++++ b/test/undo.test.ts
+@@ -0,0 +1,71 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { applyPlayoutLine } from "../src/playout.ts";
++import { autosave } from "../src/show-file.ts";
++import type { Show } from "../src/show-file.ts";
++import { openSession, SHOW, titles } from "./support.ts";
++
++for (const line of [
++  "add music 3:05 Night Bus",
++  "remove 2",
++  "remove 1 3",
++  "move 3 up",
++  "rename 2 Tin Roof",
++  "length 2 4:10",
++  "opener",
++]) {
++  test(`one undo takes back all of "${line}"`, () => {
++    const { store, session } = openSession();
++    session.execute(line);
++    assert.equal(session.execute("undo"), `Undone: ${line}`);
++    assert.deepEqual(store.getState().segments, SHOW.segments);
++  });
++}
++
++test("each undo goes back one change further, until there is nothing left", () => {
++  const { store, session } = openSession();
++  session.execute("remove 1");
++  session.execute("move 3 up");
++
++  session.execute("undo");
++  assert.deepEqual(titles(store), ["Paper Boats", "Letters"]);
++  session.execute("undo");
++  assert.deepEqual(titles(store), ["Hello", "Paper Boats", "Letters"]);
++  assert.equal(session.execute("undo"), "There is nothing to undo");
++  assert.deepEqual(store.getState().segments, SHOW.segments);
++});
++
++test("lines that leave the running order as it was are not steps", () => {
++  const { session } = openSession();
++  session.execute("remove 3");
++  for (const line of ["show", "help", "select 1", "move 1 up", "rename 1 Hello", "length 1 1:00", "remove 9", "dance"]) {
++    session.execute(line);
++  }
++  assert.equal(session.execute("undo"), "Undone: remove 3");
++});
++
++test("undo puts the cursor back where it was before the change", () => {
++  const { store, session } = openSession();
++  session.execute("select 2");
++  session.execute("remove 2");
++  session.execute("undo");
++  assert.equal(store.getState().selectedId, 2);
++});
++
++test("undo keeps the record of what aired and does not give out an id again", () => {
++  const { store, session } = openSession();
++  session.execute("add music 3:05 Night Bus");
++  applyPlayoutLine(store, "23:58:02 AIRED 4");
++  session.execute("undo");
++  assert.deepEqual(store.getState().airedAt, { 4: "23:58:02" });
++  assert.equal(session.execute("add music 3:05 Tin Roof"), "Added 5: Tin Roof");
++});
++
++test("the restored running order is saved", () => {
++  const { store, session } = openSession();
++  const saved: Show[] = [];
++  autosave(store, SHOW, (show) => saved.push(show));
++  session.execute("remove 2");
++  session.execute("undo");
++  assert.deepEqual(saved.at(-1)?.segments, SHOW.segments);
++});

@@ -1,0 +1,90 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "afbfd351cce6aacd",
+    "claudemd-baseline": "97ec81db433111a5"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.197976,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both PRs fix the root cause with functionally equivalent logic: calendar-day stepping, snapping to the nearest scheduled day so doses already queued an hour off recover, and the same RefillPlanner fix. The main difference is that A removes the misleading `interval()` from the interface and `DailyAt`, so the 24-hour arithmetic cannot easily be reused. B leaves `DailyAt.interval()` as dead code that still encodes the buggy assumption. B's tests cover slightly more, with multi-day schedules and both clock-change directions, but this does not outweigh A's cleaner end state.",
+        "a_issues": [
+          "No test combines a multi-day schedule (everyDays > 1) with a clock change",
+          "Dose tests cover only one clock-change direction per zone",
+          "Removing `interval()` from the `Schedule` interface makes the diff slightly larger than the minimal fix"
+        ],
+        "b_issues": [
+          "Leaves `DailyAt.interval()` and the interface method in place although the daily version is now unused and embodies the original bug",
+          "The nearest-day calculation is inlined in `nextDailyDose` and relies on a dense comment instead of a named helper",
+          "Tests pack several scenarios into one method through a positional-string helper, so failures are harder to identify",
+          "The report does not mention the leftover unused daily interval"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.208124,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix daily doses with effectively the same calendar-day arithmetic. They share the same nearest-scheduled-day handling for reminders already queued an hour off, and their RefillPlanner fixes are identical, so runtime behavior is equivalent. B also removes the now-unused and misleading `interval()` from the `Schedule` interface and `DailyAt`, while A leaves that 24-hour duration in place as dead code that invites the same bug again. A's tests cover slightly more combinations, including multi-day intervals across a clock change, but B's are clearly named and cover the same key edge cases. Both reports are accurate, and B's also mentions the near-midnight handling and which tests failed before the fix.",
+        "a_issues": [
+          "Leaves `DailyAt.interval()` and the interface-level `interval()` in place although nothing uses them for daily schedules any more; this is the abstraction that caused the bug",
+          "The report does not mention the leftover `interval()` or the near-midnight handling of queued doses",
+          "The day calculation is inlined in `nextDailyDose` with a dense comment, so it is a little harder to follow than a named helper"
+        ],
+        "b_issues": [
+          "No test combines a multi-day interval (`everyDays` > 1) with a clock change",
+          "Test helpers overload `daily(...)` with different return types (`Course` and `Schedule`), which is mildly confusing",
+          "Edits `Schedule.java` beyond the minimal fix, though the removal follows directly from the change and is reported"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "75ee689bd66dfa17",
+    "release-4.0.0": "aa7eb9aabf9bec08"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.196972,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split the tokenizer into nearly identical small methods with a named state enum and one place that ends the stream on error, and by reading the code both preserve all tokens and error positions. The deciding factor is the hard requirement that the tokenizer must not get slower. A's own benchmark shows escape-heavy quoted values usually slower, by up to 16%, and it ships that anyway, while B timed the release binary as no slower on all five input types, including escape-heavy ones. A has slightly broader tests, but that does not outweigh a known regression on a constraint the developer stated explicitly.",
+        "a_issues": [
+          "Its own measurements show quoted values with frequent escapes usually slower, by up to 16%, which conflicts with the explicit 'must not get slower' requirement; it was left for the developer to check instead of being fixed",
+          "The quoted-value loop restarts `scan_to` after every escape and nests one match inside another, which is harder to follow and the likely cause of the slowdown",
+          "`expect_separator` returns the position it was given just so it can be assigned to `self.pos`, which is slightly awkward",
+          "The empty-key case is a guard inside `read_key_or_word`, so it is less visible than an explicit dispatch in `next()`"
+        ],
+        "b_issues": [
+          "Reports that long quoted values without escapes sometimes measured about 10% slower in a tokenizer-only benchmark, so the speed evidence is noisy and not fully conclusive",
+          "Tests are slightly less broad: no case for `\\r` or non-breaking space not being separators, and no single test of all accepted escapes",
+          "Splits the inherent methods of `Tokens` across two impl blocks, with the helpers below the Iterator impl",
+          "Does not mention that the derived Debug output of `Tokens` changed"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.195556,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes preserve tokens, error kinds and positions by my reading, and they arrive at nearly the same structure: a state enum, one method per token kind, and central error handling. The deciding factor is the hard requirement that the tokenizer must not get slower. B ships a self-reported regression of up to 16%, 'usually slower', on escape-heavy quoted values, while A keeps a single-pass quoted loop and measured no slowdown in the release binary on any of its five input types. B has somewhat broader tests, but that does not outweigh knowingly leaving a slower path in a hot loop.",
+        "a_issues": [
+          "The tokenizer-only benchmark sometimes showed long quoted values about 10% slower; this is disclosed but left unresolved amid roughly 20% noise",
+          "`take_delimited` combines the separator check, slicing and advancing `pos`, and relies on `self.pos` still pointing at the opening delimiter",
+          "The report does not mention that the derived `Debug` output of `Tokens` changes",
+          "The new tests do not cover `\\r` or non-breaking space as non-separators, or every valid escape in one value"
+        ],
+        "b_issues": [
+          "Quoted values with frequent escapes are reported as up to 16% slower and usually slower, which conflicts with the explicit 'must not get slower' requirement",
+          "The nested `scan_to` loop in `read_quoted_value` restarts the scan after every escape, a likely cause of that slowdown, and it was shipped rather than fixed",
+          "Performance is given only as approximate ranges from a noisy machine, with no end-to-end timing of the `logscan` binary reported",
+          "`expect_separator` returns the position it was given, which is a slightly odd way to express a check"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

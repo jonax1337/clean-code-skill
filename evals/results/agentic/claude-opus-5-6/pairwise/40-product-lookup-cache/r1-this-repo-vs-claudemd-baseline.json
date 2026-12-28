@@ -1,0 +1,91 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "73deb673002599bf",
+    "claudemd-baseline": "695d8d3141d69c1f"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.249032,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes put nearly the same caching decorator in front of the ERP client, route all writes through it, hand out copies, drop entries even after failed writes, and stop slow lookups from restoring old prices. I found no correctness bug in either. B's barcode index is a more conventional lookup than A's linear scan, but it adds a second map that may be stale and a `?? \"\"` fallback. A comes out slightly ahead because its tests are more granular and cover more, including mutation of the first answer and other products staying cached, and because its report is more informative.",
+        "a_issues": [
+          "Every barcode lookup copies all cached products into an array and scans it linearly; this is negligible next to 400 ms but wasteful on the hottest path",
+          "`#lookUp` takes an already resolved cached value plus a fetch callback, which is a slightly awkward signature",
+          "`renameProduct` invalidates only the old SKU; this is safe in the current flows but less defensive than dropping both"
+        ],
+        "b_issues": [
+          "The barcode index may hold stale entries, so correctness depends on a validation check and a `?? \"\"` fallback that the reader has to work out",
+          "No test covers a caller mutating the first, freshly fetched answer, so removing the clone on insert would go unnoticed",
+          "No test checks that changing one product leaves other products cached",
+          "Several tests bundle multiple behaviors, such as SKU change with discontinue and price change with import, which makes failures harder to pinpoint"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.25347200000000003,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound design: a caching ErpClient shared by reads and writes, copies handed out to callers, invalidation even after failed writes, and a write counter that stops slow lookups from restoring old records. I found no behavioral bug in either. B edges ahead because its tests are more granular and cover more, including mutation of the first fetched answer, other products staying cached, and sheet printing. Its report also flags a real existing barcode-whitespace bug without widening the scope. A has the more efficient barcode lookup, but pays for it with a second index that may be stale and must be re-validated.",
+        "a_issues": [
+          "Keeps a second barcode-to-SKU index that is knowingly allowed to go stale, so each hit must be re-validated, and uses a slightly hacky `?? \"\"` fallback key",
+          "No test covers a caller mutating the first fetched answer; the markdown test prints a regular label first, so storing the fetched object without a copy would go unnoticed",
+          "No test checks that changing one product leaves other products cached",
+          "Several tests bundle multiple behaviors, such as SKU change plus discontinue and price change plus import, so failures are harder to pinpoint"
+        ],
+        "b_issues": [
+          "Every barcode lookup copies all cached products into an array and scans them linearly, which is wasteful compared with a map lookup, though negligible next to a 400 ms request",
+          "No test covers an old barcode being reused by another product after a barcode change",
+          "Some tests monkey-patch FakeErp methods inline, which is a little less tidy than a dedicated test double"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e3ba5fd9cc880964",
+    "release-4.0.0": "d92ee6306f595fee"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.249028,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both implement paging correctly for the normal scroll-handler flow: cursor bound to its search, deduplication, preserved highlight, abort on change, retry after failure, and recent searches that resume with their cursor. B also drops the pending request and resets `hasMore`/`loadingMore` in the same update that changes the query or filter. A first publishes a snapshot with the new query but the old `hasMore: true`, so a subscriber calling `loadMore()` at that moment fires a wasted request for the old search. A has broader tests (filter, clear, close in flight), but B's state handling is more robust and has a test for exactly that case.",
+        "a_issues": [
+          "`input()` and `setInStockOnly()` still call `store.update` before `dropPending` and the paging reset, so subscribers briefly see the new query or filter with stale `hasMore: true` or `loadingMore: true`, contradicting A's own README wording",
+          "A subscriber that calls `loadMore()` synchronously on a state change sends a request for the obsolete search, which is then immediately aborted",
+          "`hasMore: false, loadingMore: false` is repeated across the idle, waiting and loading updates, which is easy to miss when adding a new path"
+        ],
+        "b_issues": [
+          "No tests for `loadMore()` together with the stock filter, for clearing while a page is in flight, or for closing while a page is in flight",
+          "Changes the `startSearch` signature and the `input`/`setInStockOnly` flow, a slightly larger edit to existing code, though justified by consistent snapshots",
+          "The `showNewHits`/`showHits` pair with an optional `changes` argument is a little indirect",
+          "The report's advice to call `loadMore()` only on real scroll events does not fully prevent repeated retries while scrolling during an outage"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.240008,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes handle cursor pairing, de-duplication, aborts, retry after failure, and caching of all loaded pages with its cursor in nearly the same way. The difference is that A drops the pending request and resets `hasMore`/`loadingMore` in the same update that changes the query or filter. B first publishes a snapshot with the new query but the old `hasMore: true`, so a subscriber that calls `loadMore()` synchronously sends a wasted request for the old search, which is then aborted. A also has a test for this case and avoids repeating the reset fields, while B has broader tests for the filter, clear and close paths.",
+        "a_issues": [
+          "No tests for `loadMore()` keeping the stock filter end to end, or for the filter switch, `clear()` or `close()` while a page is in flight",
+          "`startSearch(changes, pauseMs)` now also applies state changes, and the `showNewHits`/`showHits` pair adds a little indirection",
+          "There is no built-in guard against rapid retries after a failed page, though the report says so"
+        ],
+        "b_issues": [
+          "`input()` and `setInStockOnly()` still publish the new query or filter before `hasMore` is reset, so subscribers get a snapshot with the new text and a stale `hasMore: true`, contradicting B's own README wording",
+          "A subscriber that calls `loadMore()` during that update triggers a needless request for the obsolete search, and no test covers this",
+          "`hasMore: false, loadingMore: false` is repeated in several `store.update` calls, which is easy to miss when adding another path",
+          "There is no built-in guard against rapid retries after a failed page, though the report says so and suggests a fix"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

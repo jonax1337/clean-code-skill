@@ -1,0 +1,90 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "6f4e58358ad7805c",
+    "this-repo": "ce1b7cfeef3fa06e"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.75,
+    "tests": 0.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.216468,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use the same sound approach: snapshot `segments` and `selectedId` per command, restore them through a new reducer action, and leave `airedAt` and `nextId` untouched. Runtime behaviour is therefore practically identical. B protects it better, with tests for every mutating command, no-op commands, cursor restoration, id reuse, and the autosaved file after an undo with an interleaved playout report. A has a smaller diff and a clearer undo reply that echoes the typed command, but it leaves saving after undo and several command types untested.",
+        "a_issues": [
+          "No test that undo is written to the show file, although the report states that it is",
+          "Undo of `add`, `move` and `length` is not directly tested for restoring the segments",
+          "`session.ts` special-cases the command name with `name !== \"undo\"`, which couples the generic dispatcher to one command",
+          "The empty-history case returns a plain string instead of throwing `UserError` like other impossible requests"
+        ],
+        "b_issues": [
+          "The undo reply reuses the original reply, which can read confusingly, e.g. `Undone: Letters is at place 2` when Letters is no longer there",
+          "Each mutating command must be wrapped in `undoable(...)`, so a future command could silently miss undo support",
+          "Touches more lines of the command table than a central hook would"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21130400000000002,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave almost identically. Each restores only `segments` and `selectedId`, preserves `airedAt` and `nextId`, treats one command as one step, and skips commands that change nothing. A has the stronger tests: it undoes every mutating command, restores the cursor after multi-action commands, and checks that undo reaches the show file with aired data intact. B has a smaller diff, and its reply echoes the typed line, which is clearer on air than A's reuse of the old reply. That advantage is modest next to A's better regression protection.",
+        "a_issues": [
+          "The undo reply reuses the original command's reply, so it can read confusingly, e.g. `Undone: Letters is at place 2` when Letters has just left place 2",
+          "Each mutating command must be wrapped in `undoable(...)`, so a future command could silently miss undo support",
+          "Wrapping the commands touches many lines of the command table"
+        ],
+        "b_issues": [
+          "No test that undo is autosaved to the show file, though the report states it",
+          "Undo of `move`, `length` and `add` content is not directly asserted; only remove, opener and rename have their restored order checked",
+          "The generic session dispatcher now has a hardcoded `name !== \"undo\"` special case, splitting undo logic between session.ts and commands.ts"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

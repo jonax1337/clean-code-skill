@@ -1,0 +1,93 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "7173d8b302044531",
+    "claudemd-baseline": "744cc5fdc63e4300"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21682,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the same four quadratic hot spots with nearly identical algorithms, and both appear to preserve the output exactly, including late deliveries, same-day corrections and first-rule-wins discounts. A is slightly easier to follow: it explains why checking two neighbours is enough, names the purchase key, and keeps the card lookup close to the original. Its tests also pin more output rules, such as zero-percent shielding, stable order for equal times and repeats across the month boundary. B has a tidier card lookup and a performance regression test, but that test depends on wall-clock time and its neighbour logic is unexplained.",
+        "a_issues": [
+          "No automated guard against a performance regression, although the report says so and gives the reason",
+          "Discount lookup is still linear when thousands of rules share the same site and product (60 s in its extreme case), which is disclosed but not fixed",
+          "Report includes process noise about a denied command and leaves generated data in a temp directory for the user to delete"
+        ],
+        "b_issues": [
+          "Adds a wall-clock test with a 10-second limit to the unit suite, which depends on the machine and could become flaky",
+          "The two-neighbour check in split_repeats has no comment explaining why it is sufficient, and the key and window logic is all inlined in the loop",
+          "Fewer edge-case tests: no zero-percent rule, no order check for equal times, no repeat across the month boundary",
+          "Does not mention that discount lookup still degrades when many rules share the same site and product",
+          "Test comment says 'well under a second' while the report says about 1 second"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.218484,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use essentially the same correct algorithms: per-key bisect for repeats, per-card index, discount rules bucketed by site and product with list position, and one-pass vehicle grouping. Both should produce identical output. B keeps the card lookup closer to the original, explains why checking two neighbours is enough, and covers more edge cases (zero-percent rules, repeats across midnight and month end, ties in delivery order). Its report also discloses the remaining worst case in the discount lookup. A has a useful guard against performance regressions, but it is a wall-clock test in the unit suite, and its behavioural coverage is thinner.",
+        "a_issues": [
+          "Adds a wall-clock assertion (under 10 s) to the unit suite, which depends on the machine and would run for minutes on a regression instead of failing quickly",
+          "The neighbour check in split_repeats has no comment explaining why looking at only two kept times is sufficient",
+          "Sorted insertion plus bisect with a key in CardRegister is more machinery than needed for the few rows each card has",
+          "The report does not mention that discount lookup is still linear when many rules share the same site and product",
+          "The test comment says 'well under a second' while the report says about 1 second"
+        ],
+        "b_issues": [
+          "No automated test protects the performance improvement, which was the actual request",
+          "The Purchase type alias and _purchase helper add a little extra indirection",
+          "The report includes some process noise about a denied command and a leftover temp folder"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

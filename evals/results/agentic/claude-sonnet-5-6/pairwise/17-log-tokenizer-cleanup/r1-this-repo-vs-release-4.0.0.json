@@ -1,0 +1,90 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "92775a6ef382d04f",
+    "release-4.0.0": "670b723f198be074"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.75,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.182444,
+      "verdict": {
+        "winner": "B",
+        "margin": "clear",
+        "rationale": "Both changes split the function into a named state enum plus one method per token shape, and reading the diffs, both preserve tokens, error offsets and stop-after-error behavior. The deciding factor is the hard requirement not to get slower: B reports 9-17% less time on all three line shapes, while A reports +6.0% on typical lines and +2.8% on words and admits it cannot rule out a few percent of slowdown. B also replaces most hand-written scan loops with a single `offset_of` helper, so the token methods are shorter and more declarative. A's tests are marginally broader and its report is very candid, but it leaves the performance question to the developer.",
+        "a_issues": [
+          "Own benchmark shows +6.0% on the typical line and +2.8% on words only; the recheck was too noisy to settle it, so the 'must not get slower' requirement is not demonstrated",
+          "Still repeats manual index-based while loops in `field`, `key_or_word`, `bare` and `closing_bracket`",
+          "`close_delimited` only validates and advances, so both callers repeat the slicing of the inner text"
+        ],
+        "b_issues": [
+          "Benchmark times `Stats::add_line` over repeated synthetic lines rather than the full binary or a real dump, though the report says so",
+          "`field()` relies on the caller having skipped separators and checked for end of line, a precondition documented only in a comment",
+          "No test that an error in value position ends the stream, only the existing field-position test"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.182864,
+      "verdict": {
+        "winner": "A",
+        "margin": "clear",
+        "rationale": "Both changes split the function into similar small methods with a named state enum, and by inspection both preserve the tokens, errors and offsets. The deciding factor is the hard requirement that the tokenizer must not get slower. A reports 9-17% less time on all three measured line shapes, while B reports +6.0% and then +4.5% on the typical line and admits it cannot rule out a few percent. A also puts the scanning loops behind one `offset_of` helper, whereas B keeps several hand-written index loops.",
+        "a_issues": [
+          "`close_delimited` validates the following separator, advances `pos` and returns the inner text, so it does slightly more than its name suggests",
+          "`timestamp`, `key_or_word`, `quoted` and `bare` have no doc comments",
+          "The benchmark covers only `Stats::add_line` on synthetic repeated lines, not the full binary on a real dump (the report says so)"
+        ],
+        "b_issues": [
+          "Its own measurements show the typical line 4.5-6% slower, and the report concedes a small slowdown cannot be ruled out, so the 'must not get slower' requirement is left unproven",
+          "Hand-written index scanning loops are repeated in `field`, `key_or_word`, `bare` and `closing_bracket`",
+          "The split between free scanning functions and methods is less uniform, and `timestamp` and `quoted` are near duplicates",
+          "Some code is wrapped in default rustfmt style, unlike the wider lines used in the rest of the repository"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

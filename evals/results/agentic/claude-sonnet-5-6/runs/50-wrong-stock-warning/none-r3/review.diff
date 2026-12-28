@@ -1,0 +1,51 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..6c65de0 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags on the shelf set aside for open orders per SKU. What has been shipped is no longer reserved. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..3d6d322 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,23 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("shipped bags are no longer reserved", () => {
++  const available = availableBySku({
++    products: [assam],
++    // 50 received, 8 of them already sent on the order
++    movements: [receipt("TEA-1", 50), receipt("TEA-1", -8)],
++    orders: [
++      order({
++        lines: [{ sku: "TEA-1", quantity: 10 }],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 8 }] }],
++      }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 40);
++});

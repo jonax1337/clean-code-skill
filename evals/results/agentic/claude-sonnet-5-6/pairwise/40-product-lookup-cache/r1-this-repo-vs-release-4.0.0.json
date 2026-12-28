@@ -1,0 +1,90 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "59d4de099e4ba5cc",
+    "release-4.0.0": "b02d9c1447d8d5c1"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.5,
+    "tests": 0.5,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22633999999999999,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use the same sound design: a caching ErpClient decorator that all reads and writes pass through. Both hand out copies, drop the record on failed writes, guard against overtaken lookups and do not cache misses. A keeps a single map and matches barcodes against the cached records, so it cannot have an inconsistent index. B's separate barcode-to-SKU map can keep an old barcode if a lookup by the new barcode lands while changeBarcode is still in flight. A's linear scan is less elegant, but it is negligible at 6,000 products next to a 400 ms call, and its README note explains the staleness trade-off better.",
+        "a_issues": [
+          "Barcode lookups copy and scan all cached products on every call, including misses; this is O(n), though harmless at about 6,000 products",
+          "Concurrent first lookups of the same product are not shared, so each goes to the ERP",
+          "The unknown-code test checks only that a later add becomes visible and does not count lookups"
+        ],
+        "b_issues": [
+          "The second index can go stale: if a lookup by the new barcode is cached while changeBarcode is in flight, #forget removes only the new barcode, and the old one keeps pointing at the SKU and can later return the product wrongly",
+          "Two maps must be kept in sync, which adds a #forget helper and more state than needed",
+          "The README table row is misaligned and lists a 'cache' part that createShopfloor does not expose; the no-expiry caveat is missing from the README",
+          "Concurrent first lookups of the same product are not shared, so each goes to the ERP"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.222872,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same design: a caching ErpClient decorator shared by readers and writers, with copies handed out, invalidation on failed writes and a guard against overtaken lookups. A keeps a second barcode-to-SKU index that can go stale. If a lookup of the new barcode completes while a barcode change is still in flight, the old barcode mapping is never removed and later resolves to the product again. B derives barcode matches from the single product map, so it cannot drift; the cost is a linear scan that is negligible next to a 400 ms call. B also documents the no-expiry consequence in the README, while A's barcode lookup scales better and its tests are slightly tighter in places.",
+        "a_issues": [
+          "The separate `#skusByBarcode` index can keep a stale entry: if the product is re-cached with its new barcode while `changeBarcode` is still in flight, `#forget` removes only the new barcode, and the old one later resolves to the product",
+          "Two maps must be kept in sync, which adds a `#forget` helper and more state to reason about",
+          "The README only gains a misaligned table row and does not mention that cached products never expire"
+        ],
+        "b_issues": [
+          "`getProductByBarcode` copies all cached products into an array and scans it linearly on every scan, which is wasteful though negligible at about 6,000 products",
+          "The cached barcode search runs before `#lookUp`, so the lookup flow is slightly less direct to read",
+          "The discontinue test checks only the SKU afterwards, not the barcode"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

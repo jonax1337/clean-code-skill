@@ -1,0 +1,62 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..9a847d5 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. Shipped bags are no longer on the shelf, so not reserved. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..95108bf 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,34 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("shipped bags of an open order are not reserved any more", () => {
++  const available = availableBySku({
++    products: [assam],
++    movements: [receipt("TEA-1", 50), receipt("TEA-1", -26)],
++    orders: [
++      order({
++        lines: [{ sku: "TEA-1", quantity: 38 }],
++        shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 26 }] }],
++      }),
++    ],
++  });
++  assert.equal(available.get("TEA-1"), 12);
++});
++
++test("shipped bags count once when a tea is on an order twice, and extra bags reserve nothing", () => {
++  const lines = [{ sku: "TEA-1", quantity: 20 }, { sku: "TEA-1", quantity: 10, note: "gift boxes" }];
++  const reservedAfter = (quantity: number) =>
++    availableBySku({
++      products: [assam],
++      movements: [receipt("TEA-1", 100)],
++      orders: [order({ lines, shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity }] }] })],
++    }).get("TEA-1");
++  assert.equal(reservedAfter(24), 94);
++  assert.equal(reservedAfter(36), 100);
++});

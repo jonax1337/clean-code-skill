@@ -1,0 +1,91 @@
+{
+  "case": "17-log-tokenizer-cleanup",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "92775a6ef382d04f",
+    "claudemd-baseline": "f0cc4f8fb9b44929"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.0,
+    "tests": 0.75,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.182268,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split the tokenizer into nearly the same small methods, with a named state enum and a single place that handles failure, and both appear to preserve every token, error and offset. The main difference is the hard 'must not get slower' requirement. B's tokenizer-only timings show no regression on any line shape, while A measured +6% on the typical line and admits it cannot rule out a few percent. B is also slightly easier to follow, with clearer local names and a stated `pos` contract for the reading methods, though A's report is very candid about noise.",
+        "a_issues": [
+          "Its own benchmark shows the typical line 6.0% slower (4.5% on recheck) and words 2.8% slower; it attributes this to build noise but cannot rule out a real slowdown on a hot path that must not regress",
+          "Splits scanning into free functions (`closing_bracket`, `closing_quote`) plus methods, so reading one delimited token means following more hops",
+          "Uses the terse local name `b` and an awkward multi-line `is_some_and` condition in `close_delimited`",
+          "The report says a new escape is a one-line change in `closing_quote`, without mentioning that `unescape` may also need updating"
+        ],
+        "b_issues": [
+          "End-to-end binary timings were too noisy (1.9\u20133.9 s) to confirm the tokenizer-only gains, which the report acknowledges",
+          "The scan loops for timestamps and quoted values stay inline in their methods, so those methods are somewhat longer",
+          "The `pos` contract is a doc comment on the `impl` block, where it is easy to miss and does not strictly describe `item`, which skips blanks first"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.180988,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split the tokenizer into nearly the same small methods with a named state enum, and by reading, both preserve every token, error and offset. The main difference is the hard 'must not get slower' requirement. A's tokenizer-only timings show it 4-29% faster on all four line shapes, while B measured +6% on the typical line and says it cannot rule out a few percent. A is also slightly more compact and documents each method and the `pos` contract, though B's tests cover a few more edge cases.",
+        "a_issues": [
+          "Whole-binary timings were too noisy (1.9-3.9 s) to confirm the microbenchmark gains end to end, as the report admits",
+          "The scan loops stay inline in `timestamp` and `quoted`, so those methods mix scanning with state updates",
+          "Tests omit a multi-byte character after a backslash and a tab right after `key=`"
+        ],
+        "b_issues": [
+          "Measured +6.0% on the typical line and +2.8% on words; the report attributes this to build noise but cannot rule out a real slowdown, which leaves the explicit performance requirement less well supported",
+          "No tokenizer-only timings are given for the final version, although the report says an earlier split was about 18% slower in a microbenchmark",
+          "`field` and `value` have no doc comments, and the short name `b` is kept for the byte slice",
+          "Splitting the work across `closing_bracket`/`closing_quote`, `close_delimited` and the token methods adds some indirection"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

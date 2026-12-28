@@ -1,0 +1,282 @@
+diff --git a/README.md b/README.md
+index 175bb8d..f5bfde5 100644
+--- a/README.md
++++ b/README.md
+@@ -8,18 +8,22 @@ unknown order, wrong status) as a failed `Result`; they do not throw.
+ 
+ | Command        | Handler               | Moves the order from              |
+ |----------------|-----------------------|-----------------------------------|
+ | `PlaceOrder`   | `PlaceOrderHandler`   | (new) to `PLACED`                 |
+ | `PayOrder`     | `PayOrderHandler`     | `PLACED` to `PAID`                |
+ | `ShipOrder`    | `ShipOrderHandler`    | `PAID` to `SHIPPED`               |
+ | `DeliverOrder` | `DeliverOrderHandler` | `SHIPPED` to `DELIVERED`          |
+ | `CancelOrder`  | `CancelOrderHandler`  | `PLACED` or `PAID` to `CANCELLED` |
++| `RefundOrder`  | `RefundOrderHandler`  | (status stays as it is)           |
+ 
+ All handlers are registered in `OrderServices.createBus`. Commands are sent through `CommandBus.dispatch`.
+ 
+ An order's amount paid can be lower than its total, for example when a voucher covered part of it. Money is
+ `BigDecimal` with at most two decimal places.
+ 
++Only `SHIPPED` or `DELIVERED` orders can be refunded. A refund can be partial, but all refunds of an order together
++never exceed its amount paid.
++
+ ## Tests
+ 
+ `java tools/RunTests.java` compiles `src/main` and `src/test` into `build/` and runs all JUnit 5 tests with the
+ console launcher in `lib/`. It needs a JDK (17 or newer).
+diff --git a/src/main/java/shop/Order.java b/src/main/java/shop/Order.java
+index 72812b4..9f92a49 100644
+--- a/src/main/java/shop/Order.java
++++ b/src/main/java/shop/Order.java
+@@ -52,25 +52,34 @@ public final class Order {
+     public BigDecimal amountPaid() {
+         return amountPaid;
+     }
+ 
+     public BigDecimal amountRefunded() {
+         return amountRefunded;
+     }
+ 
++    /** What is left of the amount paid after all refunds so far. */
++    public BigDecimal refundableAmount() {
++        return amountPaid.subtract(amountRefunded);
++    }
++
+     public void markPaid(BigDecimal amount) {
+         this.status = OrderStatus.PAID;
+         this.amountPaid = amount;
+     }
+ 
+     public void markShipped() {
+         this.status = OrderStatus.SHIPPED;
+     }
+ 
+     public void markDelivered() {
+         this.status = OrderStatus.DELIVERED;
+     }
+ 
+     public void cancel() {
+         this.status = OrderStatus.CANCELLED;
+     }
++
++    public void refund(BigDecimal amount) {
++        this.amountRefunded = amountRefunded.add(amount);
++    }
+ }
+diff --git a/src/main/java/shop/OrderServices.java b/src/main/java/shop/OrderServices.java
+index 88ea463..cdcf316 100644
+--- a/src/main/java/shop/OrderServices.java
++++ b/src/main/java/shop/OrderServices.java
+@@ -7,11 +7,12 @@ public final class OrderServices {
+ 
+     public static CommandBus createBus(OrderRepository orders) {
+         CommandBus bus = new CommandBus();
+         bus.register(PlaceOrder.class, new PlaceOrderHandler(orders));
+         bus.register(PayOrder.class, new PayOrderHandler(orders));
+         bus.register(ShipOrder.class, new ShipOrderHandler(orders));
+         bus.register(DeliverOrder.class, new DeliverOrderHandler(orders));
+         bus.register(CancelOrder.class, new CancelOrderHandler(orders));
++        bus.register(RefundOrder.class, new RefundOrderHandler(orders));
+         return bus;
+     }
+ }
+diff --git a/src/main/java/shop/RefundOrder.java b/src/main/java/shop/RefundOrder.java
+new file mode 100644
+index 0000000..38aee82
+--- /dev/null
++++ b/src/main/java/shop/RefundOrder.java
+@@ -0,0 +1,5 @@
++package shop;
++
++import java.math.BigDecimal;
++
++public record RefundOrder(String orderId, BigDecimal amount) {}
+diff --git a/src/main/java/shop/RefundOrderHandler.java b/src/main/java/shop/RefundOrderHandler.java
+new file mode 100644
+index 0000000..6b50c2d
+--- /dev/null
++++ b/src/main/java/shop/RefundOrderHandler.java
+@@ -0,0 +1,40 @@
++package shop;
++
++import java.util.Optional;
++
++public final class RefundOrderHandler implements CommandHandler<RefundOrder> {
++    private final OrderRepository orders;
++
++    public RefundOrderHandler(OrderRepository orders) {
++        this.orders = orders;
++    }
++
++    @Override
++    public Result<Order> handle(RefundOrder command) {
++        Validator validator = new Validator()
++                .requireText("orderId", command.orderId())
++                .requireMoney("amount", command.amount());
++        if (!validator.isValid()) {
++            return validator.failure();
++        }
++        Optional<Order> found = orders.find(command.orderId());
++        if (found.isEmpty()) {
++            return Result.failure(ErrorCode.NOT_FOUND, "Order " + command.orderId() + " does not exist");
++        }
++        Order order = found.get();
++        if (order.status() != OrderStatus.SHIPPED && order.status() != OrderStatus.DELIVERED) {
++            return Result.failure(
++                    ErrorCode.INVALID_STATE,
++                    "Only shipped or delivered orders can be refunded, but order " + order.id() + " is "
++                            + order.status());
++        }
++        if (command.amount().compareTo(order.refundableAmount()) > 0) {
++            return Result.failure(
++                    ErrorCode.INVALID_INPUT,
++                    "Refund " + command.amount() + " is more than the refundable amount " + order.refundableAmount());
++        }
++        order.refund(command.amount());
++        orders.save(order);
++        return Result.ok(order);
++    }
++}
+diff --git a/src/test/java/shop/RefundOrderHandlerTest.java b/src/test/java/shop/RefundOrderHandlerTest.java
+new file mode 100644
+index 0000000..834df73
+--- /dev/null
++++ b/src/test/java/shop/RefundOrderHandlerTest.java
+@@ -0,0 +1,136 @@
++package shop;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.math.BigDecimal;
++import org.junit.jupiter.api.Test;
++
++class RefundOrderHandlerTest {
++    private final OrderRepository orders = new InMemoryOrderRepository();
++    private final CommandBus bus = OrderServices.createBus(orders);
++
++    @Test
++    void recordsAPartialRefundOnAShippedOrder() {
++        shipOrderPaidWith("80.00");
++
++        Result<Order> result = refund("30.00");
++
++        assertTrue(result.isOk());
++        assertRefunded("30.00");
++        assertEquals(OrderStatus.SHIPPED, storedOrder().status());
++    }
++
++    @Test
++    void refundsADeliveredOrderWithoutChangingItsStatus() {
++        shipOrderPaidWith("80.00");
++        bus.dispatch(new DeliverOrder("o-1"));
++
++        Result<Order> result = refund("30.00");
++
++        assertTrue(result.isOk());
++        assertRefunded("30.00");
++        assertEquals(OrderStatus.DELIVERED, storedOrder().status());
++    }
++
++    @Test
++    void addsUpRefundsToExactlyTheAmountPaid() {
++        shipOrderPaidWith("80.00");
++        refund("30.00");
++
++        Result<Order> result = refund("50.00");
++
++        assertTrue(result.isOk());
++        assertRefunded("80.00");
++    }
++
++    @Test
++    void rejectsASingleRefundAboveTheAmountPaidEvenIfBelowTheTotal() {
++        shipOrderPaidWith("80.00");
++
++        Result<Order> result = refund("80.01");
++
++        assertRejected(ErrorCode.INVALID_INPUT, result);
++        assertRefunded("0");
++    }
++
++    @Test
++    void rejectsARefundThatTakesTheSumAboveTheAmountPaid() {
++        shipOrderPaidWith("80.00");
++        refund("30.00");
++
++        Result<Order> result = refund("50.01");
++
++        assertRejected(ErrorCode.INVALID_INPUT, result);
++        assertEquals("Refund 50.01 is more than the refundable amount 50.00", result.error().message());
++        assertRefunded("30.00");
++    }
++
++    @Test
++    void rejectsAPlacedOrder() {
++        placeOrder();
++
++        assertRejected(ErrorCode.INVALID_STATE, refund("10.00"));
++    }
++
++    @Test
++    void rejectsAPaidOrderThatWasNotShipped() {
++        placeOrder();
++        bus.dispatch(new PayOrder("o-1", new BigDecimal("80.00")));
++
++        assertRejected(ErrorCode.INVALID_STATE, refund("10.00"));
++        assertRefunded("0");
++    }
++
++    @Test
++    void rejectsACancelledOrder() {
++        placeOrder();
++        bus.dispatch(new PayOrder("o-1", new BigDecimal("80.00")));
++        bus.dispatch(new CancelOrder("o-1"));
++
++        assertRejected(ErrorCode.INVALID_STATE, refund("10.00"));
++    }
++
++    @Test
++    void rejectsInvalidInput() {
++        Result<Order> result = bus.dispatch(new RefundOrder(" ", BigDecimal.ZERO));
++
++        assertRejected(ErrorCode.INVALID_INPUT, result);
++        assertEquals("orderId must not be blank; amount must be greater than zero", result.error().message());
++    }
++
++    @Test
++    void reportsAnUnknownOrder() {
++        Result<Order> result = bus.dispatch(new RefundOrder("missing", new BigDecimal("10.00")));
++
++        assertRejected(ErrorCode.NOT_FOUND, result);
++    }
++
++    private void placeOrder() {
++        bus.dispatch(new PlaceOrder("o-1", "c-1", new BigDecimal("100.00")));
++    }
++
++    private void shipOrderPaidWith(String amountPaid) {
++        placeOrder();
++        bus.dispatch(new PayOrder("o-1", new BigDecimal(amountPaid)));
++        bus.dispatch(new ShipOrder("o-1"));
++    }
++
++    private Result<Order> refund(String amount) {
++        return bus.dispatch(new RefundOrder("o-1", new BigDecimal(amount)));
++    }
++
++    private Order storedOrder() {
++        return orders.find("o-1").orElseThrow();
++    }
++
++    private void assertRefunded(String expected) {
++        assertEquals(0, new BigDecimal(expected).compareTo(storedOrder().amountRefunded()));
++    }
++
++    private static void assertRejected(ErrorCode expected, Result<Order> result) {
++        assertFalse(result.isOk());
++        assertEquals(expected, result.error().code());
++    }
++}

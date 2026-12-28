@@ -1,0 +1,89 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "08d516dc269e1fac",
+    "claudemd-baseline": "3eabf25080ec808d"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.222304,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes record one snapshot per command, restore only segments and cursor through a single reducer action, and preserve `airedAt` and `nextId`. The main difference is the cursor. B always resets it to its position before the undone change, silently discarding a later `select`, so the next `add` can land in an unexpected place mid-show. A keeps a cursor the producer has moved since, falls back safely if that segment disappears, and tests both cases. B is simpler and rejects stray arguments, but A's behaviour is safer for a live editor at a modest cost in complexity.",
+        "a_issues": [
+          "The cursor rule needs `selectedBefore`, `selectedAfter` and a compound condition, which is more logic than a plain snapshot restore",
+          "`undo` silently ignores extra arguments, so `undo 3` takes back only one step without explanation",
+          "The `UndoStep` fields partly duplicate what a state snapshot would hold"
+        ],
+        "b_issues": [
+          "`undo` overwrites a cursor the producer moved with `select` after the change, so a following `add` may insert in the wrong place",
+          "The cursor being discarded after a later `select` is not covered by a test or called out as a limitation",
+          "The save test checks only the restored segments, not that `nextId` is preserved in the file"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21817199999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound design: one undo step per command, snapshots of immutable segments, an `order_restored` action, and `airedAt` and `nextId` left untouched. The main difference is the cursor. A always resets it to its position before the undone command, so undoing an old rename silently discards a later `select`, and the next `add` lands in the wrong place. B keeps a cursor the producer has moved since, falls back safely when its segment disappears, and tests this. A is somewhat simpler and rejects stray arguments, but B's behavior is safer during a live show.",
+        "a_issues": [
+          "Undo overwrites a cursor the producer moved with `select` after the change, possibly back to null, so a following `add` can insert in the wrong place",
+          "The report and README state that the cursor goes back, but do not point out that a later `select` is lost",
+          "No test covers undo after a later `select` that should be respected; the cursor test only covers the simple case"
+        ],
+        "b_issues": [
+          "The `selectedBefore`/`selectedAfter` bookkeeping and `keepsCursor` condition add complexity beyond a plain snapshot restore",
+          "`undo` silently ignores extra arguments, so `undo 3` takes back just one change without explanation",
+          "The README does not describe the cursor rule; it appears only in a code comment and the report"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

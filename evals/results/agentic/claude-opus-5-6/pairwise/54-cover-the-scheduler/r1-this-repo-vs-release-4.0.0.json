@@ -1,0 +1,96 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "0b2d2a6d02f820e0",
+    "release-4.0.0": "3ec3c4e54b7e2046"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.32944,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add a single, well-structured characterization test file, leave the scheduler untouched, reuse FakeClock, and appear correct when traced against the code. B fits the purpose slightly better: suspicious behaviors are marked in the test names as \"current behavior\", and it pins cancel-and-re-add overlap, the most relevant hazard for a pause feature. It also covers daily beds that collide or retry, as the real plan's beds can, and the timer cleanup after cancel that A knowingly leaves uncaught. A is somewhat stronger on stop/restart edge cases and reports the onEvent hazards, so the gap is small.",
+        "a_issues": [
+          "Leaves the leftover timer after cancelling the last job uncaught, although it could keep the process alive",
+          "The overlap after cancelling and re-adding a running bed is only mentioned in the report, not pinned, although the pause rework is likely to touch it",
+          "No tests for daily jobs that wait for a pump or are retried, which is how tomatoes and cucumbers behave in the real plan",
+          "The announced retry that never happens is pinned only for stop, with a small inline comment, and not for cancel",
+          "Longest file of the two, with some overlapping scenarios"
+        ],
+        "b_issues": [
+          "Does not cover restarting while a run is still in progress",
+          "Stop is only tested with one run in progress, so waiting for all of several runs is not pinned",
+          "Several cases are looped inside single tests, which makes failures slightly less specific",
+          "The system clock test never stops its scheduler and relies on the mock timers for cleanup",
+          "The report mentions that a throwing onEvent listener is uncovered but does not explain the consequences"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.331388,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both add one valid characterization test file, leave the scheduler untouched, and reuse FakeClock and sleep. A fits 'pin down what it does today' a little better: it covers daily beds that compete for a pump and daily beds that retry, which is what the current tomatoes and cucumbers do. It also pins the cancel/re-add overlap and labels suspicious behavior in the test names. B has some good extra cases (restart during a run, cancel during a pending retry) and a richer report, but it deliberately leaves the overlap and the cancel-during-failing-run behavior unpinned, and both matter for a pause rework.",
+        "a_issues": [
+          "Does not test a stop/start while a run is still in progress, or cancelling a job that is waiting for its retry",
+          "Loops over several cases inside single tests, and the shared waysToEndHerbs helper makes a few tests more indirect",
+          "Pins the overlapping-run behavior, which the rework may legitimately want to change, though it is clearly labelled",
+          "The report mentions that a throwing onEvent listener is untested but does not explain the consequences"
+        ],
+        "b_issues": [
+          "No test for a daily job with retries, or for daily jobs competing for one pump, although the existing plan has both",
+          "The overlap after cancel and re-add during a run is reported but not pinned, so the rework could change it unnoticed",
+          "The retry announced after cancelling during a run is acknowledged as untested",
+          "Questionable behavior is marked only by comments, not in the test names, so a red test is less self-explanatory",
+          "Longer file with full started/finished logs repeated in many tests"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

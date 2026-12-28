@@ -1,0 +1,91 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "82b58159c7aec336",
+    "this-repo": "884bb4d8865576d2"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.25
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.209508,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with equivalent indexing and preserve the output, including topmost-rule-wins, last-correction-wins and repeats measured only from kept transactions. B's code is simpler: a plain scan over the few kept transactions of the same purchase, and a small helper with min() for discounts, where A uses bisect slicing and a nested loop with two breaks. B's tests also protect more output-relevant behavior, such as delivery order, ties in line order and repeats across a month boundary. A's bisect scales better if one card repeats an identical purchase very often, but that hardly matters at about 40 transactions per card.",
+        "a_issues": [
+          "The bisect and slice logic in split_repeats is more intricate than the data size needs and relies on a neighbour argument the reader must verify",
+          "percent_for tracks first_position and percent through nested loops with two break conditions, which is harder to follow",
+          "No new tests for report.py although its grouping was rewritten: same-time line order and repeats across a month boundary are not covered",
+          "The report gives no measured before timing"
+        ],
+        "b_issues": [
+          "split_repeats still scans all kept transactions with the same card, site, product and litres, so it could degrade if one card has very many identical purchases",
+          "percent_for always searches all four rule groups without stopping early once a higher rule is found",
+          "The test additions and the report are somewhat longer than necessary"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.20588,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with dictionary grouping, preserve the existing semantics (topmost discount rule, last correction wins, repeats measured only against kept transactions) and reach similar run times. A keeps the logic closer to the original: a plain scan within a small bucket for repeats, and a small helper plus `min` for discounts. B uses bisect with neighbour slicing and nested loops with two breaks, which scales better in unusual buckets but is harder to verify. A also adds broader regression tests, including delivery order, same-time line order and repeats across the month boundary, which matters when output must stay identical.",
+        "a_issues": [
+          "The repeat check still scans every kept transaction with the same card, site, product and litres, so a customer with many identical fixed-volume purchases would see slower behaviour",
+          "`percent_for` always searches all four targets and builds a match list, even when an earlier position has already been found",
+          "The report is somewhat long, with a timing table and details about deliberately breaking the code"
+        ],
+        "b_issues": [
+          "The bisect and neighbour-slice logic in `split_repeats` is more intricate than realistic bucket sizes require, and it relies on a nearest-neighbour argument the reader must verify",
+          "`percent_for` uses nested loops with two breaks and mutable tracking variables, which is harder to follow",
+          "No new tests for the changed grouping in `report.py`, such as stable order for lines with the same time, or for a repeat across the month boundary",
+          "The old-versus-new comparison on a larger data set used only 8,000 transactions, and no old timing is given as a baseline"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

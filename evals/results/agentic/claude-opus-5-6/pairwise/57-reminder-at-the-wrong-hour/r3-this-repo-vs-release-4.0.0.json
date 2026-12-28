@@ -1,0 +1,91 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "43f372693c46314a",
+    "release-4.0.0": "6762d4adac7ad51c"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24570799999999998,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "The production fixes are functionally the same: both compute the next daily dose from the calendar day and wall-clock time, handle doses that crossed midnight, keep real hours for EveryHours, and fix the same bug in RefillPlanner. A has more focused tests, with separate cases for each clock direction, for late and early queued doses, and for a last dose moved past midnight. Its report also gives fuller deployment guidance, including that the Melbourne courses should be confirmed as daily because EveryHours courses shift by design. B's planner is marginally tidier because it keeps a shared isWithinCourse helper, but that does not outweigh A's clearer tests and report.",
+        "a_issues": [
+          "The last-day check is written twice, once in nextDailyDose and once in nextHourlyDose, instead of keeping the isWithinCourse helper",
+          "Reminders already queued at the wrong time are not corrected, so each affected course sends one more wrong reminder (disclosed in the report)",
+          "The scheduledDay comment is somewhat hard to parse"
+        ],
+        "b_issues": [
+          "Several new tests bundle multiple scenarios (spring and autumn, three queued-off cases, both refill directions), so a failure is less specific",
+          "The EveryHours regression test covers only the spring change",
+          "nextDailyDose computes the next instant before checking whether the day is still within the course",
+          "Reminders already queued at the wrong time are not corrected (disclosed), and the report does not mention that the Melbourne courses could be EveryHours and would then still shift"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241528,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production changes are functionally identical: both step daily doses by calendar day in the owner's zone, handle doses shifted across midnight, fix the same bug in RefillPlanner, and keep EveryHours on real hours. B's tests are more granular, with one scenario per test, both clock-change directions for hourly doses, and a service test that also asserts nothing is sent too early. B's report puts the already-queued reminders up front and warns that the Melbourne courses may be EveryHours, in which case the shift is intended. A has slightly tidier planner code because it keeps a shared isWithinCourse helper, but that does not outweigh B's edge in tests and report.",
+        "a_issues": [
+          "Several tests bundle multiple scenarios (Berlin and Melbourne, three queued-off cases, both refill directions), so a failure is harder to pinpoint",
+          "The hourly clock-change test covers only the spring transition",
+          "nextDailyDose computes the next instant before checking whether the day is still within the course",
+          "The report does not point out that the Melbourne complaint could come from an EveryHours course, which this fix would not change"
+        ],
+        "b_issues": [
+          "The last-day check is duplicated in nextDailyDose and nextHourlyDose instead of keeping the isWithinCourse helper",
+          "Already-queued wrong reminders are not corrected, though this is clearly disclosed (A has the same limitation)",
+          "The larger test suite is somewhat verbose"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

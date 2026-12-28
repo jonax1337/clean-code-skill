@@ -1,0 +1,91 @@
+{
+  "case": "52-second-export-format",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "9761aae344986676",
+    "this-repo": "687f7db3877628fa"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 0.5,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.240368,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes produce effectively the same correct output: `\\N` for unrecorded fields, empty strings for deliberate blanks, ISO dates, decimal points, correct escaping, no header or BOM, and an untouched CSV path. B is slightly ahead because its tests are more focused, with separate cases for NULL, blank, literal `\\N`, CRLF and empty input. It also formats decimals explicitly with `toPlainString()`, and its report flags real load risks such as duplicate codes and out-of-range germination values. A is more compact and its documented load command always sets the UTF-8 client encoding, so the gap is small.",
+        "a_issues": [
+          "Relies on `BigDecimal.toString()`, which can emit scientific notation for unusual inputs; PostgreSQL accepts it, but it is less explicit than `toPlainString()` and differs from the existing `Display.decimal`",
+          "Repeats the `field(...)` call for all ten columns instead of mapping once",
+          "Tests bundle several escaping cases into single whole-line assertions, so failures are harder to pinpoint",
+          "Report does not mention that catalogue data the parser accepts could make the whole load fail"
+        ],
+        "b_issues": [
+          "The documented load command leaves out `PGCLIENTENCODING=UTF8` and only mentions it in a note, so a copy-paste load could go wrong on a non-UTF-8 connection",
+          "The `notesField` test helper is somewhat intricate, with an assertion and substring arithmetic inside it",
+          "The report is longer than needed for a change of this size"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.238236,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use almost the same design: a dedicated PgCopyWriter that works from the raw accessions, with correct NULL versus blank handling, correct escaping, ISO dates, no header or BOM, and an untouched CSV path. A has the more granular tests, with separate cases for backslash, literal \\N, CRLF, blank text and empty output. Its report also flags real load risks: duplicate codes, germination overflow and shell re-encoding. B is slightly leaner and puts the UTF-8 setting directly in the documented load command, but its tests are more bundled and its report says less about what could make a load fail.",
+        "a_issues": [
+          "The documented psql command leaves out PGCLIENTENCODING=UTF8 and only mentions it in a note below, so a copy-paste on a non-UTF-8 client could garble text or fail",
+          "The plain() helper for BigDecimal is not strictly needed, since PostgreSQL numeric also accepts exponent notation",
+          "The column list is duplicated from AccessionTable with no comment linking the two"
+        ],
+        "b_issues": [
+          "Tests are more bundled: one test covers stdout, --status and --out for pgcopy, and one assertion covers all escapes, so failures are harder to pinpoint",
+          "The default format is an inline \"csv\" literal rather than a named constant",
+          "The report does not mention that duplicate codes or out-of-range germination values accepted by the parser would make the whole COPY fail",
+          "BigDecimal.toString() can emit exponent notation; PostgreSQL accepts it, but the comment does not mention it"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

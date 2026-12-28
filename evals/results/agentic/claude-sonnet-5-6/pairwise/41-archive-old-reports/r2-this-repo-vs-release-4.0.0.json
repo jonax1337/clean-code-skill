@@ -1,0 +1,96 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8c9eb2ebd674d0a2",
+    "release-4.0.0": "ca9e612cf37629c1"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.0,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.284468,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound approach: age from the file name, an atomic rewrite of the monthly zip that keeps notes and takes corrections, and deletion only after verification and a re-check. A is somewhat more robust for data that must last ten years: it verifies every entry in the new archive, syncs the directory before originals are deleted, and reports a kiln directory it cannot list instead of aborting the run. B has cleaner error handling, wrapping zipfile errors in the existing ArchiveError inside the store. However, an OSError while listing reports would escape and, because archiving runs first, stop all other housekeeping.",
+        "a_issues": [
+          "Zipfile error types leak into housekeeping through a broad ARCHIVE_ERRORS tuple instead of being wrapped in the existing ArchiveError; NotImplementedError is redundant next to RuntimeError",
+          "The directory fsync added to the shared atomic_writer goes beyond the request and is not mentioned in the report",
+          "The umask lookup and platform-specific directory sync add extra machinery to files.py",
+          "The permissions test is skipped on the Windows machine used, so that part was not verified (disclosed in the report)"
+        ],
+        "b_issues": [
+          "store.uploaded_reports() is not guarded against OSError, so one unreadable kiln directory aborts the whole nightly run, including the later cleanup steps, contrary to the documented behavior",
+          "Verification reads back only the newly added reports, not the entries copied from the old archive",
+          "No directory sync after the rename, so a power cut could lose the new archive after the originals are deleted",
+          "The permission change in atomic_writer has no test, and new files get a hard-coded 0644 that ignores the umask",
+          "The README edit leaves one very long unwrapped line"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.279428,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same sound approach: age from the file name, an atomic rewrite that keeps notes and replaces corrected reports, a check of the new zip, and a re-read before each delete. B is somewhat more robust. It catches a failure to list a kiln's directory, whereas in A that error would abort the whole nightly run before the existing cleanup steps. B also syncs the directory before originals are deleted, respects the umask, and adds a test for the permission change. A has cleaner error wrapping in the store and a stricter content comparison, but these do not quite outweigh B's safer failure handling and broader tests.",
+        "a_issues": [
+          "An OSError from `store.uploaded_reports(kiln)` is not caught. Because archiving runs first, one unreadable kiln directory would abort the whole nightly run, including upload cleanup and log shortening, against the README's promise that everything else still gets done.",
+          "The parent directory is not fsynced after the rename and before originals are deleted, which leaves a small durability gap on power loss.",
+          "New files get a hardcoded 0644 mode regardless of the umask, and the permission change in the shared `atomic_writer` has no test.",
+          "No test shows that age ignores the modification time, or that an archived report can still be read through `show`.",
+          "The added README text leaves one line far longer than the wrapped text around it."
+        ],
+        "b_issues": [
+          "The zipfile and zlib exception types leak into housekeeping through a broad `ARCHIVE_ERRORS` tuple instead of being wrapped in the existing `ArchiveError` in the store.",
+          "It adds directory fsync logic to the shared `atomic_writer`, and the final report does not mention it.",
+          "The check relies on `testzip` CRCs rather than comparing the new entries with the original bytes.",
+          "The tests do not cover recompressing entries that were stored uncompressed in an existing archive.",
+          "The permission test was skipped on the author's Windows machine, so that part is unverified, though the report says so."
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

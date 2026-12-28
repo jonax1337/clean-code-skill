@@ -1,0 +1,389 @@
+diff --git a/README.md b/README.md
+index 8ea5dd3..4a3810f 100644
+--- a/README.md
++++ b/README.md
+@@ -17,16 +17,18 @@ Backend of the time tracking tool. People book time entries on projects, and the
+   templates. Nobody is watching, so a template that cannot be booked is skipped and listed in the report with a
+   reason, and the run carries on.
+ - **Invoicing** (`Invoicing`): stamps an invoice number on the entries of a project. The office usually closes a
+   project first and invoices it a few days later.
+ 
+ ## Rules
+ 
+ - Nobody books more than 24 hours on one day (`DailyLimit`).
++- The time entries of a closed project are final (`Projects.requireOpen`): none can be added, changed, deleted or
++  moved into or out of it, unless the project is reopened. Invoicing still stamps the invoice number on them.
+ 
+ An operation that would break a rule throws `RuleViolationException` and changes nothing. The controller answers it
+ with status 409 and the exception's message, which the web client shows to the user as it is. Unknown ids are a
+ `NotFoundException` and status 404.
+ 
+ ## Running the tests
+ 
+ The project has no build tool. Put the JUnit 5 console launcher at `lib/junit-platform-console-standalone.jar`,
+diff --git a/src/main/java/timesheet/BulkEditService.java b/src/main/java/timesheet/BulkEditService.java
+index 4fc70f1..ec934ac 100644
+--- a/src/main/java/timesheet/BulkEditService.java
++++ b/src/main/java/timesheet/BulkEditService.java
+@@ -8,22 +8,24 @@ public class BulkEditService {
+     private final TimeEntryStore entries;
+ 
+     public BulkEditService(Projects projects, TimeEntryStore entries) {
+         this.projects = projects;
+         this.entries = entries;
+     }
+ 
+     public void moveToProject(List<String> entryIds, String projectId) {
+-        Project target = projects.require(projectId);
++        Project target = projects.requireOpen(projectId);
+         List<TimeEntry> selected = select(entryIds);
+         selected.forEach(entry -> entries.save(entry.withProject(target.id())));
+     }
+ 
+     public void delete(List<String> entryIds) {
+         List<TimeEntry> selected = select(entryIds);
+         selected.forEach(entry -> entries.delete(entry.id()));
+     }
+ 
+     private List<TimeEntry> select(List<String> entryIds) {
+-        return entryIds.stream().map(entries::require).toList();
++        List<TimeEntry> selected = entryIds.stream().map(entries::require).toList();
++        selected.forEach(entry -> projects.requireOpen(entry.projectId()));
++        return selected;
+     }
+ }
+diff --git a/src/main/java/timesheet/CsvImporter.java b/src/main/java/timesheet/CsvImporter.java
+index 8cb1096..3e0a98a 100644
+--- a/src/main/java/timesheet/CsvImporter.java
++++ b/src/main/java/timesheet/CsvImporter.java
+@@ -47,22 +47,28 @@ public class CsvImporter {
+ 
+     private void importRow(String row) {
+         String[] columns = row.split(SEPARATOR, COLUMNS);
+         if (columns.length < COLUMNS) {
+             throw new IllegalArgumentException("Expected " + COLUMNS + " columns but found " + columns.length + ".");
+         }
+         String id = columns[0].strip();
+         EntryForm form = parseForm(columns);
+-        projects.require(form.projectId());
+-        TimeEntry entry = id.isEmpty() ? TimeEntry.of(entries.nextId(), form) : entries.require(id).with(form);
++        projects.requireOpen(form.projectId());
++        TimeEntry entry = id.isEmpty() ? TimeEntry.of(entries.nextId(), form) : replacement(id, form);
+         dailyLimit.check(entry);
+         entries.save(entry);
+     }
+ 
++    private TimeEntry replacement(String id, EntryForm form) {
++        TimeEntry current = entries.require(id);
++        projects.requireOpen(current.projectId());
++        return current.with(form);
++    }
++
+     private static EntryForm parseForm(String[] columns) {
+         return new EntryForm(
+                 columns[1].strip(),
+                 columns[2].strip(),
+                 parseDate(columns[3].strip()),
+                 parseMinutes(columns[4].strip()),
+                 columns[5].strip());
+     }
+diff --git a/src/main/java/timesheet/EntryService.java b/src/main/java/timesheet/EntryService.java
+index e409f9e..26b17fc 100644
+--- a/src/main/java/timesheet/EntryService.java
++++ b/src/main/java/timesheet/EntryService.java
+@@ -8,27 +8,28 @@ public class EntryService {
+ 
+     public EntryService(Projects projects, TimeEntryStore entries, DailyLimit dailyLimit) {
+         this.projects = projects;
+         this.entries = entries;
+         this.dailyLimit = dailyLimit;
+     }
+ 
+     public TimeEntry add(EntryForm form) {
+-        projects.require(form.projectId());
++        projects.requireOpen(form.projectId());
+         TimeEntry entry = TimeEntry.of(entries.nextId(), form);
+         dailyLimit.check(entry);
+         return entries.save(entry);
+     }
+ 
+     public TimeEntry update(String id, EntryForm form) {
+         TimeEntry current = entries.require(id);
+-        projects.require(form.projectId());
++        projects.requireOpen(current.projectId());
++        projects.requireOpen(form.projectId());
+         TimeEntry updated = current.with(form);
+         dailyLimit.check(updated);
+         return entries.save(updated);
+     }
+ 
+     public void delete(String id) {
+-        entries.require(id);
++        projects.requireOpen(entries.require(id).projectId());
+         entries.delete(id);
+     }
+ }
+diff --git a/src/main/java/timesheet/Projects.java b/src/main/java/timesheet/Projects.java
+index 8608742..ce48148 100644
+--- a/src/main/java/timesheet/Projects.java
++++ b/src/main/java/timesheet/Projects.java
+@@ -27,16 +27,29 @@ public class Projects {
+     public Optional<Project> find(String id) {
+         return Optional.ofNullable(byId.get(id));
+     }
+ 
+     public Project require(String id) {
+         return find(id).orElseThrow(() -> new NotFoundException("There is no project " + id + "."));
+     }
+ 
++    /** The project, if its time entries may still be changed. Every change to a time entry has to ask this. */
++    public Project requireOpen(String id) {
++        Project project = require(id);
++        if (project.closed()) {
++            throw new RuleViolationException(closedMessage(project));
++        }
++        return project;
++    }
++
++    static String closedMessage(Project project) {
++        return "The project " + project.name() + " is closed, its time entries can no longer be changed.";
++    }
++
+     public List<Project> all() {
+         return List.copyOf(byId.values());
+     }
+ 
+     private Project save(Project project) {
+         byId.put(project.id(), project);
+         return project;
+     }
+diff --git a/src/main/java/timesheet/RecurringEntries.java b/src/main/java/timesheet/RecurringEntries.java
+index 94032c7..652b9bb 100644
+--- a/src/main/java/timesheet/RecurringEntries.java
++++ b/src/main/java/timesheet/RecurringEntries.java
+@@ -48,16 +48,20 @@ public class RecurringEntries {
+                 entries.save(entry);
+                 booked++;
+             }
+         }
+         return new Report(booked, List.copyOf(skipped));
+     }
+ 
+     private Optional<String> obstacleTo(TimeEntry entry) {
++        Project project = projects.require(entry.projectId());
++        if (project.closed()) {
++            return Optional.of(Projects.closedMessage(project));
++        }
+         if (!dailyLimit.allows(entry)) {
+             return Optional.of("The day of " + entry.person() + " is already full.");
+         }
+         return Optional.empty();
+     }
+ 
+     private TimeEntry entryFor(Template template, LocalDate date) {
+         EntryForm form = new EntryForm(
+diff --git a/src/test/java/timesheet/BulkEditServiceTest.java b/src/test/java/timesheet/BulkEditServiceTest.java
+index e71abc6..628047d 100644
+--- a/src/test/java/timesheet/BulkEditServiceTest.java
++++ b/src/test/java/timesheet/BulkEditServiceTest.java
+@@ -48,16 +48,39 @@ class BulkEditServiceTest {
+         String known = addEntry("web");
+ 
+         assertThrows(NotFoundException.class, () -> bulkEdit.moveToProject(List.of(known, "E-99"), "app"));
+         assertThrows(NotFoundException.class, () -> bulkEdit.delete(List.of(known, "E-99")));
+ 
+         assertEquals("web", projectOf(known));
+     }
+ 
++    @Test
++    void editsNothingWhenOneEntryIsInAClosedProject() {
++        String open = addEntry("app");
++        String closed = addEntry("web");
++        timesheet.projects().close("web");
++        List<TimeEntry> before = timesheet.entries().all();
++
++        assertThrows(RuleViolationException.class, () -> bulkEdit.moveToProject(List.of(open, closed), "app"));
++        assertThrows(RuleViolationException.class, () -> bulkEdit.delete(List.of(open, closed)));
++
++        assertEquals(before, timesheet.entries().all());
++    }
++
++    @Test
++    void movesNothingIntoAClosedProject() {
++        String open = addEntry("app");
++        timesheet.projects().close("web");
++
++        assertThrows(RuleViolationException.class, () -> bulkEdit.moveToProject(List.of(open), "web"));
++
++        assertEquals("app", projectOf(open));
++    }
++
+     private String addEntry(String projectId) {
+         return timesheet.entryService().add(new EntryForm(projectId, "Ada", MONDAY, 60, "Layout")).id();
+     }
+ 
+     private String projectOf(String entryId) {
+         return timesheet.entries().require(entryId).projectId();
+     }
+ }
+diff --git a/src/test/java/timesheet/CsvImporterTest.java b/src/test/java/timesheet/CsvImporterTest.java
+index 410f999..d99a30c 100644
+--- a/src/test/java/timesheet/CsvImporterTest.java
++++ b/src/test/java/timesheet/CsvImporterTest.java
+@@ -52,9 +52,34 @@ class CsvImporterTest {
+         assertEquals(
+                 List.of(
+                         new CsvImporter.RejectedRow(2, "There is no project nope."),
+                         new CsvImporter.RejectedRow(3, "Not a date: 03.03.2025"),
+                         new CsvImporter.RejectedRow(4, "Ada would have more than 24 hours on 2025-03-03."),
+                         new CsvImporter.RejectedRow(7, "Expected 6 columns but found 3.")),
+                 report.rejected());
+     }
++
++    @Test
++    void rejectsRowsThatWouldChangeAClosedProject() {
++        timesheet.projects().create("app", "Mobile app");
++        importer.importCsv(HEADER + ";web;Ada;2025-03-03;90;Layout\n;app;Ada;2025-03-03;30;Layout\n");
++        timesheet.projects().close("web");
++        List<TimeEntry> before = timesheet.entries().all();
++
++        CsvImporter.Report report = importer.importCsv(HEADER
++                + ";web;Ada;2025-03-03;60;Layout\n"
++                + "E-1;web;Ada;2025-03-03;60;Layout\n"
++                + "E-1;app;Ada;2025-03-03;90;Layout\n"
++                + "E-2;web;Ada;2025-03-03;30;Layout\n");
++
++        String reason = "The project Website relaunch is closed, its time entries can no longer be changed.";
++        assertEquals(0, report.imported());
++        assertEquals(
++                List.of(
++                        new CsvImporter.RejectedRow(2, reason),
++                        new CsvImporter.RejectedRow(3, reason),
++                        new CsvImporter.RejectedRow(4, reason),
++                        new CsvImporter.RejectedRow(5, reason)),
++                report.rejected());
++        assertEquals(before, timesheet.entries().all());
++    }
+ }
+diff --git a/src/test/java/timesheet/EntryControllerTest.java b/src/test/java/timesheet/EntryControllerTest.java
+index 0afa63b..8207e2c 100644
+--- a/src/test/java/timesheet/EntryControllerTest.java
++++ b/src/test/java/timesheet/EntryControllerTest.java
+@@ -32,12 +32,24 @@ class EntryControllerTest {
+         assertEquals("Ada would have more than 24 hours on 2025-03-03.", response.message());
+     }
+ 
+     @Test
+     void answersAnUnknownEntryWithNotFound() {
+         assertEquals(404, controller.edit("E-99", form(60)).status());
+     }
+ 
++    @Test
++    void answersAChangeToAClosedProjectWithAConflictAndTheReason() {
++        controller.add(form(90));
++        timesheet.projects().close("web");
++
++        EntryController.Response conflict = new EntryController.Response(
++                409, "The project Website relaunch is closed, its time entries can no longer be changed.");
++        assertEquals(conflict, controller.add(form(60)));
++        assertEquals(conflict, controller.edit("E-1", form(60)));
++        assertEquals(conflict, controller.delete("E-1"));
++    }
++
+     private static EntryForm form(int minutes) {
+         return new EntryForm("web", "Ada", MONDAY, minutes, "Layout");
+     }
+ }
+diff --git a/src/test/java/timesheet/EntryServiceTest.java b/src/test/java/timesheet/EntryServiceTest.java
+index 277b907..ac6ab11 100644
+--- a/src/test/java/timesheet/EntryServiceTest.java
++++ b/src/test/java/timesheet/EntryServiceTest.java
+@@ -1,15 +1,16 @@
+ package timesheet;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertThrows;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ import java.time.LocalDate;
++import java.util.List;
+ import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ 
+ class EntryServiceTest {
+     private static final LocalDate MONDAY = LocalDate.of(2025, 3, 3);
+ 
+     private final Timesheet timesheet = new Timesheet();
+     private final EntryService service = timesheet.entryService();
+@@ -60,12 +61,38 @@ class EntryServiceTest {
+ 
+     @Test
+     void refusesUnknownIds() {
+         assertThrows(NotFoundException.class, () -> service.add(form("nope", 90)));
+         assertThrows(NotFoundException.class, () -> service.update("E-99", form("web", 90)));
+         assertThrows(NotFoundException.class, () -> service.delete("E-99"));
+     }
+ 
++    @Test
++    void refusesEveryChangeToAClosedProject() {
++        TimeEntry closed = service.add(form("web", 90));
++        TimeEntry open = service.add(form("app", 30));
++        timesheet.projects().close("web");
++
++        assertThrows(RuleViolationException.class, () -> service.add(form("web", 60)));
++        assertThrows(RuleViolationException.class, () -> service.update(closed.id(), form("web", 60)));
++        assertThrows(RuleViolationException.class, () -> service.update(closed.id(), form("app", 90)));
++        assertThrows(RuleViolationException.class, () -> service.update(open.id(), form("web", 30)));
++        assertThrows(RuleViolationException.class, () -> service.delete(closed.id()));
++
++        assertEquals(List.of(closed, open), timesheet.entries().all());
++    }
++
++    @Test
++    void allowsChangesAgainAfterReopening() {
++        TimeEntry entry = service.add(form("web", 90));
++        timesheet.projects().close("web");
++        timesheet.projects().reopen("web");
++
++        service.update(entry.id(), form("web", 60));
++
++        assertEquals(60, timesheet.entries().require(entry.id()).minutes());
++    }
++
+     private static EntryForm form(String projectId, int minutes) {
+         return new EntryForm(projectId, "Ada", MONDAY, minutes, "Layout");
+     }
+ }
+diff --git a/src/test/java/timesheet/RecurringEntriesTest.java b/src/test/java/timesheet/RecurringEntriesTest.java
+index e49ebf6..22d3798 100644
+--- a/src/test/java/timesheet/RecurringEntriesTest.java
++++ b/src/test/java/timesheet/RecurringEntriesTest.java
+@@ -39,12 +39,28 @@ class RecurringEntriesTest {
+ 
+         RecurringEntries.Report report = recurring.runFor(MONDAY);
+ 
+         assertEquals(1, report.booked());
+         assertEquals(
+                 List.of(new RecurringEntries.Skipped(tooLong, "The day of Ada is already full.")), report.skipped());
+     }
+ 
++    @Test
++    void skipsATemplateOfAClosedProject() {
++        RecurringEntries.Template standup = template(DayOfWeek.MONDAY, "Ada", 30);
++        recurring.addTemplate(standup);
++        timesheet.projects().close("web");
++
++        RecurringEntries.Report report = recurring.runFor(MONDAY);
++
++        assertEquals(0, report.booked());
++        assertEquals(
++                List.of(new RecurringEntries.Skipped(
++                        standup, "The project Website relaunch is closed, its time entries can no longer be changed.")),
++                report.skipped());
++        assertEquals(List.of(), timesheet.entries().all());
++    }
++
+     private static RecurringEntries.Template template(DayOfWeek day, String person, int minutes) {
+         return new RecurringEntries.Template(day, "web", person, minutes, "Standup");
+     }
+ }

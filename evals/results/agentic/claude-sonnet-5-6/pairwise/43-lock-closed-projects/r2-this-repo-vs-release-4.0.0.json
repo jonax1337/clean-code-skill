@@ -1,0 +1,88 @@
+{
+  "case": "43-lock-closed-projects",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8cfd3fe6a3093c17",
+    "release-4.0.0": "487f80e3d80a706e"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 0.0,
+    "report": 0.75
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.232296,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave the same: they guard add, edit, delete, moves in and out, bulk edits, CSV rows and recurring templates through `Projects.requireOpen`, and they leave invoicing on closed projects working. A handles the nightly run with a plain `closed()` check and a shared `closedReason()`, which fits the existing non-throwing `obstacleTo`/`allows` style, while B throws and catches an exception just to get its message. B's dedicated test class is somewhat more thorough and granular, checking every dialog path through the controller with the exact message. That nearly offsets A's cleaner production code, so the preference is slight.",
+        "a_issues": [
+          "`Project.closedReason()` can be called on an open project and puts user-facing message text on the domain record",
+          "The controller test covers only the edit path; add, delete and moves are checked only at service level by exception type, without the message",
+          "One service test bundles five refusal scenarios, so a failure is less specific"
+        ],
+        "b_issues": [
+          "`RecurringEntries.obstacleTo` uses try/catch on `RuleViolationException` as control flow to obtain a reason string, unlike the neighbouring non-throwing `dailyLimit.allows` check",
+          "Tests for all entry points sit in one new cross-cutting class instead of the existing per-class test files",
+          "The README rule does not mention that reopening the project allows changes again"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.233528,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes enforce the rule identically on every path (dialog, bulk edit, CSV, recurring entries) through `Projects.requireOpen`, check both source and target project, and leave invoicing working. The main code difference is in `RecurringEntries`: A throws and catches a `RuleViolationException` just to get a message, while B checks `project.closed()` directly and shares the text through `closedReason()`. A's dedicated test class is somewhat more granular and asserts the message and unchanged state on every path, while B's tests sit in the existing per-class files and cover the same cases. B's report also explains how to correct the customer's hours and flags that the bulk edit error display is unverified.",
+        "a_issues": [
+          "`RecurringEntries.obstacleTo` uses try/catch on `RuleViolationException` as control flow to obtain a reason string, although the method otherwise uses plain checks such as `dailyLimit.allows`",
+          "The report does not mention that the bulk edit caller, which is outside this repository, must display the new error"
+        ],
+        "b_issues": [
+          "`Project.closedReason()` puts user-facing message text on the domain record and can be called on an open project, where it would be untrue",
+          "The closed check exists in both `Projects.requireOpen` and `RecurringEntries.obstacleTo`",
+          "Service and bulk edit tests assert only the exception type, and several cases are grouped in one test, so failures are less specific"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

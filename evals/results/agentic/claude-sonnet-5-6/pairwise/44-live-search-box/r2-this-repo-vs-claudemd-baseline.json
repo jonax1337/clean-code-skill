@@ -1,0 +1,92 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "7ad1d7f223410913",
+    "claudemd-baseline": "ee8b9198d90f03e8"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.5,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23870399999999997,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes implement the same correct paging behaviour: the cursor is tied to its own search, SKUs are deduplicated, obsolete pages are aborted, failed pages can be retried, and recent searches keep their loaded pages and cursor. A moves the abort/obsolete/error handling into one `requestPage` helper, while B copies that whole block into `loadMore`. B also puts its new README state rows after the blank line that ends the table, so they no longer render as part of it, and it emits an extra intermediate state on every input. A's reordering in `runSearch` adds a very narrow reentrancy risk, but overall it is the cleaner merge.",
+        "a_issues": [
+          "`runSearch` now publishes `loading` before `request` is set, so a subscriber that synchronously calls `clear()`, `close()` or `input()` on that state no longer cancels the request about to start",
+          "`loadMore` starts the request before publishing `loadingMore`, and the `onPage` callback adds some indirection to follow",
+          "No test that calls `loadMore` from inside a subscriber, or after a failed new search that leaves old hits on screen"
+        ],
+        "b_issues": [
+          "The README rows for `hasMore` and `loadingMore` are placed after the blank line that ends the State table, so they are cut off from the table and render incorrectly",
+          "`loadMore` duplicates the AbortController, try/catch and obsolete-request logic of `runSearch` instead of sharing it",
+          "`startSearch` publishes a separate `{hasMore: false, loadingMore: false}` update first, giving subscribers an extra intermediate snapshot and redraw on every input, even for recalled searches",
+          "No test that the stock filter or `clear()` aborts a page that is on its way"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24096399999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes implement paging correctly: the cursor is tied to its own search, repeated SKUs are dropped, stale pages are aborted, failed pages can be retried, and recent searches keep their loaded pages and cursor. B shares the abort, obsolete-check and error handling through one `requestPage` helper and folds the paging reset into existing state updates, while A copies that block into `loadMore` and emits an extra intermediate state on every search start. A also puts the new README state rows after a blank line, which breaks the table. A keeps the original order in `runSearch` and has a few sharper tests, so the gap is small.",
+        "a_issues": [
+          "README rows for `hasMore` and `loadingMore` come after a blank line, so they fall outside the State table and render as raw pipe text",
+          "`loadMore` duplicates the AbortController, obsolete-check and try/catch logic of `runSearch`",
+          "`startSearch` adds a separate `store.update({ hasMore: false, loadingMore: false })`, so subscribers get an extra intermediate snapshot on every input or filter change",
+          "The main append test covers the filter, cursor chaining, dedupe, highlight and last page all at once, which makes failures harder to pinpoint"
+        ],
+        "b_issues": [
+          "`runSearch` now publishes `loading` before the request is registered, so a subscriber that synchronously calls `close()` or `input()` in that notification no longer cancels the request (unlikely edge case)",
+          "Refactoring `runSearch` into a callback-based `requestPage` touches more existing code and is slightly more indirect",
+          "`loadMore` sets `loadingMore` only after starting the request, an ordering that takes a moment to verify",
+          "No test that old hits kept after a failed new search cannot be paged, or that a subscriber calling `loadMore` re-entrantly is safe"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "b333f9fba1279105",
+    "claudemd-baseline": "907a8a3db2aa8b65"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.75,
+    "design": 1.0,
+    "readability": 0.25,
+    "tests": 0.5,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22944,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose is computed from the calendar date and the owner's time of day. Both also recover correctly from already-drifted queue entries, including across midnight, and make an identical refill fix. A has a slightly smaller diff because it keeps `interval()` on `EveryHours`, and its day calculation is more compact, though B explains the reason for that logic better. A's report also gives a concrete way to diagnose the seasonal mismatch from the queue file, while B's raises the same concern with less guidance and one confusing bullet.",
+        "a_issues": [
+          "The day calculation (subtract the time of day, add 12 hours, take the date) is terse and takes some thought to verify",
+          "The comment says a dose may be queued 'a little off its time' but does not say that old 24-hour steps across a clock change caused it",
+          "The report does not explicitly say that already queued refill reminders are affected too; it only refers to reminders in general"
+        ],
+        "b_issues": [
+          "Finding the day by streaming three candidate dates through a duration comparator is heavier than needed",
+          "Removes `interval()` from `EveryHours` as well and inlines `Duration.ofHours` in the planner, which is slightly more churn than necessary",
+          "The report's advice to warn owners about 'that last one' follows the refill bullet, so it is unclear which reminder is meant",
+          "The seasonal mismatch comes at the end of the report, with less concrete diagnostic guidance"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "B",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.226148,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose comes from the calendar date plus the owner's time of day. Both keep EveryHours in real hours, fix the same fault in RefillPlanner identically, and handle queued doses that drifted across midnight. B finds the previous dose's day with a short piece of local-time arithmetic, while A builds a three-candidate stream with a duration comparator for the same result. B's report also puts the seasonal mismatch in the reported times up front and gives concrete queue-file values to check, where A only raises it at the end.",
+        "a_issues": [
+          "dayOf uses a Stream of three candidate days with a Comparator over absolute Durations, which is heavier than the problem needs",
+          "The Javadoc on dayOf partly describes the history of the old bug rather than only the current rule",
+          "The report leaves the mismatch between the reported symptoms and the current season to the last paragraph, with little guidance on how to diagnose it",
+          "The advice to warn owners about 'that last one' is ambiguous because it follows the bullet on refill reminders"
+        ],
+        "b_issues": [
+          "The subtract-time-of-day, add-12-hours rounding trick takes a moment to understand, though a comment explains the intent",
+          "The previous-day calculation works directly on LocalDateTime instead of going through the WallClock helpers",
+          "No test has a multi-day schedule stepping across the clock change itself, only one recovering from an already drifted dose",
+          "One line in the new hourly test is overly long"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

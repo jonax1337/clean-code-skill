@@ -1,0 +1,88 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "97bccf3670f7545f",
+    "claudemd-baseline": "42a43998749e1acf"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.75,
+    "scope": 1.0,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22308,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both implement cursor paging correctly: they pair the cursor with its search, dedupe by SKU, keep snapshots immutable, abort obsolete pages and cache all loaded pages with their cursor. A reports a failed page through the existing `failed` status, so the untouched `panelLines` shows the error and the next `loadMore()` retries. B leaves `status` at `ready` with `error` set, which the current panel never shows, and adds an unrequested 2-second cooldown with an extra timer. B's cooldown does protect against request floods from the scroll handler, a risk A only discloses, so the margin is small.",
+        "a_issues": [
+          "After a failed page, every further scroll event sends another request with no backoff, even after a 429; this is disclosed in the report but left to the panel",
+          "`loadMore()` switches `status` from `failed` back to `ready` while retrying, so `status` now also reflects page loads"
+        ],
+        "b_issues": [
+          "A failed page keeps `status` at `ready` with `error` set, so the existing `panelLines` shows the clerk nothing",
+          "Adds an unrequested 2-second retry cooldown with its own timer and state; `hasMore` is true while `loadMore()` silently does nothing",
+          "Repeats `hasMore: false, loadingMore: false` in several updates and tracks paging through `shown`, `retryTimer` and `closed` checks, which is more state to follow"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.223396,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes get the core right: the cursor is tied to its search, repeated SKUs are dropped, stale pages are aborted, snapshots stay intact, and recent searches restore every loaded page with its cursor. B reports a failed page through the existing `failed` status, so the untouched panel shows the error, and the next `loadMore()` retries. A leaves `status` at `ready`, which hides the error in the current panel, and adds an unrequested 2-second lockout with its own timer state. That lockout does protect the API from scroll-driven retries, a real risk that B only discloses, so the margin is small.",
+        "a_issues": [
+          "A failed page keeps `status: \"ready\"` with `error` set, so the existing `panelLines` shows the clerk nothing until the panel is changed",
+          "Adds an unrequested 2-second retry lockout with an extra timer and constant; a deliberate retry in that window is silently ignored and the state does not show it",
+          "`ready` combined with a non-null `error` is a new state combination that consumers must special-case",
+          "The idle, waiting and loading updates repeat `hasMore: false, loadingMore: false` instead of sharing a constant"
+        ],
+        "b_issues": [
+          "No backoff after a failed page: continued scrolling near the bottom sends one failing request after another, including after a 429; this is disclosed but left to the panel",
+          "`failed` now covers both a failed search and a failed further page, so the panel must use `hasMore` to tell them apart"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "case": "42-shorten-log-messages",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "da7cac680b13d2ac",
+    "release-4.0.0": "334e3e52e78076b5"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 0.75,
+    "report": 0.25
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.186104,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production logic is effectively identical: both cut only the gateway frame, count bytes including the line feed, never split characters or escapes, and keep the full text in the journal so deduplication still works. B's character-splitting test puts a two-byte character across the cut point, while A's equivalent test lands exactly on a character boundary and would not catch a naive byte cut. B also documents the behavior in the README, where frostwatch's own behavior belongs, and its report points out that other long alerts still open are affected too. A counters with extra tests for the longest device name and for alerts that differ only after the cut, so the gap is small.",
+        "a_issues": [
+          "`a_character_is_not_split` uses only two-byte characters with an even 132-byte room, so a naive byte cut would also land on a boundary and the test does not protect what its name claims",
+          "Describes frostwatch's own cutting and journal behavior under the gateway's rules in docs/gateway.md, which mixes client behavior into the gateway's specification",
+          "Tests rely on hard-coded numbers (135, 132, 131, 117) explained only partly by comments"
+        ],
+        "b_issues": [
+          "No test with the longest device name or another prefix length, so a hard-coded overhead would go unnoticed",
+          "No test that two long alerts differing only after the cut are both sent, although the report claims it",
+          "`saturating_sub` in `escape_within` would silently exceed `max_len` for tiny limits, and the precondition is not documented",
+          "The split test repeats the same `start` expression in all three tuples, and `encode_for_gateway` is `pub` although only the crate uses it"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.17302,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The production logic is effectively identical: both cut only the gateway frame, count bytes including the line feed, never split a character or an escape, and keep the full text in the journal so deduplication still works. B's tests protect more: the longest device name, `\\r` escapes, and two long alerts that differ only after the cut. B also keeps the new frame function `pub(crate)`. A places its documentation better (README rather than the gateway's rules) and derives its test sizes from named constants, but its coverage is thinner.",
+        "a_issues": [
+          "No test for the longest device name or for a `\\r` escape at the cut",
+          "No test that two long alerts differing only after the cut are both sent, although the report claims this",
+          "`encode_for_gateway` is added to the public API without need",
+          "The split test repeats the same `start` expression in all three tuples, and `ELLIPSIS` is declared mid-file"
+        ],
+        "b_issues": [
+          "The sentence about frostwatch's own cutting sits in the gateway's rules list in docs/gateway.md, which describes the external gateway",
+          "`escape_within` uses an unchecked subtraction that relies on a documented precondition, though the only caller always satisfies it",
+          "Tests use hard-coded byte counts (135, 132, 131, 117) explained only by comments"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

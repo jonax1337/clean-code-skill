@@ -1,0 +1,54 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..91034f8 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. Bags that have been shipped are no longer set aside. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..2955515 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -27,8 +27,26 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("shipped bags are no longer reserved", () => {
++  const partlyShipped = order({
++    lines: [
++      { sku: "TEA-1", quantity: 20 },
++      { sku: "TEA-1", quantity: 10 },
++      { sku: "TEA-2", quantity: 5 },
++    ],
++    // More Mint than ordered: a sealed carton must not push the reservation below zero.
++    shipments: [{ shippedOn: "2025-03-04", items: [{ sku: "TEA-1", quantity: 24 }, { sku: "TEA-2", quantity: 6 }] }],
++  });
++  const available = availableBySku({
++    products: [assam, mint],
++    movements: [receipt("TEA-1", 50), receipt("TEA-1", -24), receipt("TEA-2", 20), receipt("TEA-2", -6)],
++    orders: [partlyShipped],
++  });
++  assert.deepEqual([...available], [["TEA-1", 20], ["TEA-2", 14]]);
++});

@@ -1,0 +1,89 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "97bccf3670f7545f",
+    "release-4.0.0": "5290b56e55773af3"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21970399999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "The two changes behave essentially the same: both bind the cursor to its search, guard against concurrent loads, skip repeated SKUs, abort obsolete pages, allow a retry after failure and cache all loaded pages with their cursor. B routes the first page and later pages through one `requestPage` helper, so the abort, staleness and error logic exists once, while A copies that block into `loadMore`. A has the broader test suite, notably paging with the stock filter on and clearing. B's tests still cover the main risks, so its cleaner production code tips a close decision.",
+        "a_issues": [
+          "`loadMore` duplicates the AbortController, `request === current` and try/catch/describeError logic of `runSearch` instead of sharing it",
+          "`hasMore: nextCursor !== null` is derived separately in `showResult` and `appendPage`, alongside the same null check in `setNextPage`"
+        ],
+        "b_issues": [
+          "No test that `loadMore` keeps `in_stock` together with the cursor when the stock filter is on",
+          "No test that `clear()` ends paging, and the error sentence after a failed page is not asserted",
+          "`requestPage(params, pendingState, onPage)` adds callback indirection that is a little harder to follow than straight-line code",
+          "The README entry for `hasMore` does not say that it is also off after a new search has failed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.213652,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes behave almost identically and correctly: they bind the cursor to its search, dedupe by SKU, keep the highlight, cache all loaded pages with their cursor, abort obsolete pages and allow a retry after failure. A puts the abort, stale-check and error handling in one `requestPage` helper used by both the first search and `loadMore`, while B copies that whole block into a second async function. B's tests are somewhat broader, notably paging with the stock filter on and a multi-page chain. That does not quite outweigh A's single request path in the most delicate part of the module.",
+        "a_issues": [
+          "No test that `loadMore` carries `in_stock` along with the cursor when the filter is on",
+          "`requestPage(params, pendingState, onPage)` with a state object and a callback is slightly more indirect to read",
+          "The README's `hasMore` entry does not say it is also off after a new search has failed"
+        ],
+        "b_issues": [
+          "`loadMore` duplicates the AbortController, `request === current` and try/catch logic of `runSearch`, so the stale-response handling now lives in two places",
+          "`hasMore` is derived from `nextCursor !== null` in two places alongside a separate null check in `setNextPage`",
+          "The report does not mention the change to `src/parts-api.js`"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

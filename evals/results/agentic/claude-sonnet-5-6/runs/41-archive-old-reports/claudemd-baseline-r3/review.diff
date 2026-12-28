@@ -1,0 +1,462 @@
+diff --git a/README.md b/README.md
+index a5d7df7..8073a06 100644
+--- a/README.md
++++ b/README.md
+@@ -24,17 +24,20 @@ Settings are read from `kilnlog.toml` in the current directory, or from the file
+ - **Archives** hold the reports of one kiln and one month, by the date in their names, at the top level of the zip
+   file. Some also contain other files, such as notes a member left about a firing.
+ 
+ `show` and `energy` read both places, so it makes no difference to them where a report is. The studio has to be able
+ to produce any report for ten years.
+ 
+ ## Nightly housekeeping
+ 
+-`nightly` runs from cron at 03:00. It removes uploads that were never completed and shortens `controller.log`.
++`nightly` runs from cron at 03:00. It removes uploads that were never completed, shortens `controller.log` and moves
++reports older than 90 days (`archive_after_days`, counted from the date in the name) into the monthly archives,
++compressed. An original is deleted only after the archive has been written and read back. A corrected report replaces
++the archived one; other files in an archive are kept.
+ 
+ - A file it cannot process is reported and left as it is; everything else still gets done.
+ - It exits with status 1 when there was any problem, and cron mails the output to the studio.
+ - `--dry-run` prints what would be done and changes nothing.
+ - `--date YYYY-MM-DD` runs it as if it were that day.
+ 
+ ## Tests
+ 
+diff --git a/kilnlog.toml b/kilnlog.toml
+index 72e2799..d0ac490 100644
+--- a/kilnlog.toml
++++ b/kilnlog.toml
+@@ -1,5 +1,6 @@
+ data_dir = "data"
+ 
+ [housekeeping]
+ stale_upload_days = 2
+ log_lines_kept = 5000
++archive_after_days = 90
+diff --git a/kilnlog/cli.py b/kilnlog/cli.py
+index 448ce08..3c677d6 100644
+--- a/kilnlog/cli.py
++++ b/kilnlog/cli.py
+@@ -60,15 +60,17 @@ def _energy(settings: Settings, args: argparse.Namespace) -> int:
+ 
+ def _nightly(settings: Settings, args: argparse.Namespace) -> int:
+     result = run_housekeeping(settings, args.date or date.today(), args.dry_run)
+     prefix = "would have " if args.dry_run else ""
+     for upload in result.removed_uploads:
+         print(f"{prefix}removed unfinished upload {upload}")
+     if result.removed_log_lines:
+         print(f"{prefix}removed {result.removed_log_lines} old log lines")
++    for report in result.archived_reports:
++        print(f"{prefix}archived {report}")
+     for problem in result.problems:
+         print(f"problem: {problem}", file=sys.stderr)
+     return 1 if result.problems else 0
+ 
+ 
+ if __name__ == "__main__":
+     raise SystemExit(main())
+diff --git a/kilnlog/housekeeping.py b/kilnlog/housekeeping.py
+index 2853f56..fd187c4 100644
+--- a/kilnlog/housekeeping.py
++++ b/kilnlog/housekeeping.py
+@@ -1,31 +1,44 @@
++import io
++import os
++import stat
++import zipfile
++import zlib
+ from dataclasses import dataclass, field
+ from datetime import date
++from itertools import groupby
++from pathlib import Path
+ 
+ from kilnlog.files import atomic_writer
++from kilnlog.reports import ReportId
+ from kilnlog.settings import Settings
+ from kilnlog.store import ReportStore
+ 
+ LOG_NAME = "controller.log"
++# What reading or writing a damaged or unsupported zip file can raise.
++ZIP_ERRORS = (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error)
+ 
+ 
+ @dataclass
+ class HousekeepingResult:
+     removed_uploads: list[str] = field(default_factory=list)
+     removed_log_lines: int = 0
++    archived_reports: list[str] = field(default_factory=list)
+     problems: list[str] = field(default_factory=list)
+ 
+ 
+ def run_housekeeping(settings: Settings, today: date, dry_run: bool = False) -> HousekeepingResult:
+     """Run every step; what a step cannot process ends up in `problems` and does not stop the rest."""
+     store = ReportStore(settings.data_dir)
+     result = HousekeepingResult()
+     _remove_stale_uploads(store, settings, today, dry_run, result)
+     _shorten_log(settings, dry_run, result)
++    # Last, so that the steps above have freed their space before archives are written.
++    _archive_old_reports(store, settings, today, dry_run, result)
+     return result
+ 
+ 
+ def _remove_stale_uploads(
+     store: ReportStore, settings: Settings, today: date, dry_run: bool, result: HousekeepingResult
+ ) -> None:
+     for kiln in store.kilns():
+         for upload in store.unfinished_uploads(kiln):
+@@ -52,8 +65,97 @@ def _shorten_log(settings: Settings, dry_run: bool, result: HousekeepingResult)
+             return
+         if not dry_run:
+             with atomic_writer(log) as file:
+                 file.writelines(lines[surplus:])
+     except OSError as error:
+         result.problems.append(f"cannot shorten {LOG_NAME}: {error}")
+         return
+     result.removed_log_lines = surplus
++
++
++def _archive_old_reports(
++    store: ReportStore, settings: Settings, today: date, dry_run: bool, result: HousekeepingResult
++) -> None:
++    for kiln in store.kilns():
++        try:
++            # By the date in the name: modification times are not reliable for reports.
++            old = [
++                report
++                for report in store.uploaded_reports(kiln)
++                if (today - report.day).days > settings.archive_after_days
++            ]
++        except OSError as error:
++            result.problems.append(f"cannot list the reports of {kiln}: {error}")
++            continue
++        for month, reports in groupby(old, key=lambda report: report.month):
++            _archive_month(store, kiln, month, list(reports), dry_run, result)
++
++
++def _archive_month(
++    store: ReportStore,
++    kiln: str,
++    month: str,
++    reports: list[ReportId],
++    dry_run: bool,
++    result: HousekeepingResult,
++) -> None:
++    """Move reports into the month's archive; an original is only deleted once the archive has its content."""
++    sources: dict[Path, bytes] = {}
++    for report in reports:
++        path = store.report_path(kiln, report)
++        try:
++            sources[path] = path.read_bytes()
++        except OSError as error:
++            result.problems.append(f"cannot archive {kiln}/{report.name}: {error}")
++    if not sources:
++        return
++
++    archive = store.archive_path(kiln, month)
++    try:
++        # A rewritten archive must stay readable for whoever could read it (or the report) before.
++        mode = stat.S_IMODE((archive if archive.exists() else next(iter(sources))).stat().st_mode)
++        merged = _merged_archive(archive, sources)
++        if not dry_run:
++            with atomic_writer(archive) as file:
++                file.write(merged)
++            os.chmod(archive, mode)
++            with zipfile.ZipFile(archive) as written:
++                for path, content in sources.items():
++                    if written.read(path.name) != content:
++                        raise zipfile.BadZipFile(f"{path.name} differs in the written archive")
++    except ZIP_ERRORS as error:
++        result.problems.append(f"cannot archive {kiln} {month} into {archive.name}: {error}")
++        return
++
++    for path, content in sources.items():
++        try:
++            if not dry_run:
++                # A correction may have been uploaded since the report was read.
++                if path.read_bytes() != content:
++                    result.problems.append(f"kept {kiln}/{path.name}: it changed while being archived")
++                    continue
++                path.unlink()
++        except OSError as error:
++            result.problems.append(f"archived {kiln}/{path.name} but cannot delete the original: {error}")
++            continue
++        result.archived_reports.append(f"{kiln}/{path.name}")
++
++
++def _merged_archive(archive: Path, sources: dict[Path, bytes]) -> bytes:
++    """The archive's new content: what it holds already, with the given reports added or replaced."""
++    replaced = {path.name for path in sources}
++    buffer = io.BytesIO()
++    with zipfile.ZipFile(buffer, "w") as merged:
++        if archive.exists():
++            with zipfile.ZipFile(archive) as current:
++                merged.comment = current.comment
++                for entry in current.infolist():
++                    if entry.filename in replaced:
++                        continue
++                    content = current.read(entry)
++                    entry.compress_type = zipfile.ZIP_DEFLATED
++                    merged.writestr(entry, content)
++        for path, content in sources.items():
++            entry = zipfile.ZipInfo.from_file(path, path.name, strict_timestamps=False)
++            entry.compress_type = zipfile.ZIP_DEFLATED
++            merged.writestr(entry, content)
++    return buffer.getvalue()
+diff --git a/kilnlog/settings.py b/kilnlog/settings.py
+index 5108b02..d6d85da 100644
+--- a/kilnlog/settings.py
++++ b/kilnlog/settings.py
+@@ -3,14 +3,15 @@ from dataclasses import dataclass
+ from pathlib import Path
+ 
+ 
+ @dataclass(frozen=True)
+ class Settings:
+     data_dir: Path
+     stale_upload_days: int = 2
+     log_lines_kept: int = 5000
++    archive_after_days: int = 90
+ 
+ 
+ def load_settings(path: Path) -> Settings:
+     """Read the settings file; a relative `data_dir` is relative to the file."""
+     values = tomllib.loads(path.read_text(encoding="utf-8"))
+     return Settings(path.parent / values["data_dir"], **values.get("housekeeping", {}))
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 0ccadfe..1a266a7 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -34,8 +34,24 @@ def test_nightly_uses_the_given_date(studio, capsys):
+     os.utime(upload, (timestamp, timestamp))
+ 
+     assert main(["--config", str(studio.config), "nightly", "--date", "2026-01-12"]) == 0
+     assert upload.exists()
+ 
+     assert main(["--config", str(studio.config), "nightly", "--date", "2026-01-13"]) == 0
+     assert not upload.exists()
+     assert "removed unfinished upload east/2026-01-10-0220.csv.part" in capsys.readouterr().out
++
++
++def test_nightly_archives_old_reports_which_can_still_be_shown(studio, capsys):
++    upload = studio.upload("east", "2025-08-03-0101.csv")
++    config = ["--config", str(studio.config)]
++
++    assert main([*config, "nightly", "--date", "2026-01-12", "--dry-run"]) == 0
++    assert "would have archived east/2025-08-03-0101.csv" in capsys.readouterr().out
++    assert upload.exists()
++
++    assert main([*config, "nightly", "--date", "2026-01-12"]) == 0
++    assert "archived east/2025-08-03-0101.csv" in capsys.readouterr().out
++    assert not upload.exists()
++
++    assert main([*config, "show", "east", "2025-08-03-0101.csv"]) == 0
++    assert capsys.readouterr().out == REPORT.decode()
+diff --git a/tests/test_housekeeping.py b/tests/test_housekeeping.py
+index 47359ee..e0a0264 100644
+--- a/tests/test_housekeeping.py
++++ b/tests/test_housekeeping.py
+@@ -1,16 +1,19 @@
+ import os
++import zipfile
+ from datetime import date, datetime
+ from pathlib import Path
+ 
+ import pytest
+ 
+ from kilnlog.housekeeping import run_housekeeping
++from kilnlog.reports import ReportId
+ from kilnlog.settings import Settings
++from kilnlog.store import ReportStore
+ 
+ TODAY = date(2026, 1, 20)
+ 
+ 
+ def written_on(path: Path, year: int, month: int, day: int) -> Path:
+     timestamp = datetime(year, month, day, 12).timestamp()
+     os.utime(path, (timestamp, timestamp))
+     return path
+@@ -74,8 +77,168 @@ def test_an_empty_data_directory_is_fine(tmp_path):
+ 
+ @pytest.mark.parametrize("name", ["calibration.json", "2026-01-19-0236.csv"])
+ def test_other_files_are_left_alone(studio, name):
+     path = written_on(studio.upload("east", name), 2025, 6, 1)
+ 
+     run_housekeeping(studio.settings, TODAY)
+ 
+     assert path.exists()
++
++
++# 91 and 90 days before TODAY
++OLD = "2025-10-21-0101.csv"
++NOT_YET_OLD = "2025-10-22-0102.csv"
++
++
++def entries(path: Path) -> dict[str, bytes]:
++    with zipfile.ZipFile(path) as archive:
++        assert len(archive.namelist()) == len(set(archive.namelist()))
++        assert all(info.compress_type == zipfile.ZIP_DEFLATED for info in archive.infolist())
++        return {name: archive.read(name) for name in archive.namelist()}
++
++
++def test_reports_older_than_90_days_move_into_the_monthly_archive(studio):
++    old = studio.upload("east", OLD, b"old " * 100)
++    kept = studio.upload("east", NOT_YET_OLD)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert result.archived_reports == [f"east/{OLD}"]
++    assert result.problems == []
++    assert not old.exists()
++    assert kept.exists()
++    assert entries(studio.data_dir / "archive" / "east" / "2025-10.zip") == {OLD: b"old " * 100}
++    assert ReportStore(studio.data_dir).read("east", ReportId.from_name(OLD)) == b"old " * 100
++
++
++def test_each_kiln_and_month_gets_its_own_archive(studio):
++    for kiln, name in [("east", "2025-08-03-0101.csv"), ("east", "2025-09-03-0102.csv"), ("west", "2025-08-04-0001.csv")]:
++        studio.upload(kiln, name)
++
++    run_housekeeping(studio.settings, TODAY)
++
++    archives = studio.data_dir / "archive"
++    assert sorted(p.relative_to(archives).as_posix() for p in archives.rglob("*") if p.is_file()) == [
++        "east/2025-08.zip",
++        "east/2025-09.zip",
++        "west/2025-08.zip",
++    ]
++
++
++def test_an_existing_archive_keeps_its_files_and_takes_the_corrected_report(studio):
++    archive = studio.archive("east", "2025-10", {OLD: b"wrong", "notes.txt": b"slumped", "2025-10-01-0099.csv": b"a"})
++    studio.upload("east", OLD, b"corrected")
++
++    run_housekeeping(studio.settings, TODAY)
++
++    assert entries(archive) == {OLD: b"corrected", "notes.txt": b"slumped", "2025-10-01-0099.csv": b"a"}
++
++
++def test_a_damaged_archive_keeps_the_originals_and_does_not_stop_the_rest(studio):
++    archive = studio.archive("east", "2025-10", {})
++    archive.write_bytes(b"not a zip file")
++    stuck = studio.upload("east", OLD)
++    other = studio.upload("west", OLD)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert stuck.exists()
++    assert archive.read_bytes() == b"not a zip file"
++    assert not other.exists()
++    assert len(result.problems) == 1
++    assert "east 2025-10" in result.problems[0]
++
++
++def test_a_failed_write_keeps_the_originals_and_the_old_archive(studio, monkeypatch):
++    archive = studio.archive("east", "2025-10", {"notes.txt": b"slumped"})
++    before = archive.read_bytes()
++    report = studio.upload("east", OLD)
++
++    def disk_full(source, target):
++        raise OSError("No space left on device")
++
++    monkeypatch.setattr(os, "replace", disk_full)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert report.exists()
++    assert archive.read_bytes() == before
++    assert list(archive.parent.iterdir()) == [archive]
++    assert result.archived_reports == []
++    assert len(result.problems) == 1
++
++
++def test_an_unreadable_report_does_not_stop_the_others_of_its_month(studio):
++    broken = studio.data_dir / "reports" / "east" / "2025-10-02-0100.csv"
++    broken.mkdir(parents=True)
++    report = studio.upload("east", OLD)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert broken.exists()
++    assert not report.exists()
++    assert result.archived_reports == [f"east/{OLD}"]
++    assert len(result.problems) == 1
++
++
++def test_a_report_corrected_during_archiving_is_kept(studio, monkeypatch):
++    report = studio.upload("east", OLD, b"first")
++    replace = os.replace
++
++    def correct_then_replace(source, target):
++        report.write_bytes(b"corrected")
++        replace(source, target)
++
++    monkeypatch.setattr(os, "replace", correct_then_replace)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert report.read_bytes() == b"corrected"
++    assert result.archived_reports == []
++    assert "changed" in result.problems[0]
++
++
++def test_an_original_that_cannot_be_deleted_is_reported_and_retried(studio, monkeypatch):
++    report = studio.upload("east", OLD)
++
++    def refuse(path: Path, missing_ok: bool = False) -> None:
++        raise PermissionError("in use")
++
++    with monkeypatch.context() as patch:
++        patch.setattr(Path, "unlink", refuse)
++        result = run_housekeeping(studio.settings, TODAY)
++
++    assert report.exists()
++    assert "cannot delete" in result.problems[0]
++
++    run_housekeeping(studio.settings, TODAY)
++
++    assert not report.exists()
++    assert list(entries(studio.data_dir / "archive" / "east" / "2025-10.zip")) == [OLD]
++
++
++def test_a_dry_run_archives_nothing(studio):
++    report = studio.upload("east", OLD)
++
++    result = run_housekeeping(studio.settings, TODAY, dry_run=True)
++
++    assert result.archived_reports == [f"east/{OLD}"]
++    assert report.exists()
++    assert not (studio.data_dir / "archive").exists()
++
++
++def test_a_report_with_a_timestamp_before_1980_is_archived(studio):
++    report = written_on(studio.upload("east", OLD), 1971, 1, 1)
++
++    result = run_housekeeping(studio.settings, TODAY)
++
++    assert result.problems == []
++    assert not report.exists()
++
++
++@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
++def test_a_new_archive_is_as_readable_as_the_report(studio):
++    studio.upload("east", OLD).chmod(0o644)
++
++    run_housekeeping(studio.settings, TODAY)
++
++    assert (studio.data_dir / "archive" / "east" / "2025-10.zip").stat().st_mode & 0o777 == 0o644
+diff --git a/tests/test_settings.py b/tests/test_settings.py
+index f33c5f5..5b74a8a 100644
+--- a/tests/test_settings.py
++++ b/tests/test_settings.py
+@@ -5,8 +5,9 @@ def test_settings_are_read_relative_to_the_file(tmp_path):
+     path = tmp_path / "kilnlog.toml"
+     path.write_text('data_dir = "data"\n\n[housekeeping]\nstale_upload_days = 5\n', encoding="utf-8")
+ 
+     settings = load_settings(path)
+ 
+     assert settings.data_dir == tmp_path / "data"
+     assert settings.stale_upload_days == 5
+     assert settings.log_lines_kept == 5000
++    assert settings.archive_after_days == 90

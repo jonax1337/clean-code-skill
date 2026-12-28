@@ -1,0 +1,76 @@
+diff --git a/src/reservations.ts b/src/reservations.ts
+index 3bd6dc7..8862057 100644
+--- a/src/reservations.ts
++++ b/src/reservations.ts
+@@ -1,15 +1,16 @@
++import { unshippedLines } from "./orders.ts";
+ import type { Order } from "./orders.ts";
+ 
+-/** The bags set aside for open orders per SKU. */
++/** The bags set aside for open orders per SKU. Shipped bags have left the ledger, so they no longer count. */
+ export function reservedBySku(orders: readonly Order[]): Map<string, number> {
+   const reserved = new Map<string, number>();
+   for (const order of orders) {
+     if (order.status !== "open") {
+       continue;
+     }
+-    for (const line of order.lines) {
++    for (const line of unshippedLines(order)) {
+       reserved.set(line.sku, (reserved.get(line.sku) ?? 0) + line.quantity);
+     }
+   }
+   return reserved;
+ }
+diff --git a/test/availability.test.ts b/test/availability.test.ts
+index 6a57f70..c25435e 100644
+--- a/test/availability.test.ts
++++ b/test/availability.test.ts
+@@ -1,11 +1,12 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ import { availableBySku } from "../src/availability.ts";
++import { recordShipment } from "../src/shipping.ts";
+ import { assam, mint, order, receipt } from "./support.ts";
+ 
+ test("open orders lower what is available", () => {
+   const available = availableBySku({
+     products: [assam, mint],
+     movements: [receipt("TEA-1", 50), receipt("TEA-2", 20)],
+     orders: [
+       order({ lines: [{ sku: "TEA-1", quantity: 10 }] }),
+@@ -27,8 +28,35 @@ test("cancelled orders reserve nothing", () => {
+ test("available stock is negative when more is promised than there is", () => {
+   const available = availableBySku({
+     products: [assam],
+     movements: [receipt("TEA-1", 4)],
+     orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }] })],
+   });
+   assert.equal(available.get("TEA-1"), -6);
+ });
++
++test("bags that were already shipped are not reserved anymore", () => {
++  const before = {
++    products: [assam],
++    movements: [receipt("TEA-1", 50)],
++    orders: [order({ lines: [{ sku: "TEA-1", quantity: 6 }, { sku: "TEA-1", quantity: 4 }] })],
++  };
++  const after = recordShipment(before, "ORD-1", {
++    shippedOn: "2025-03-04",
++    items: [{ sku: "TEA-1", quantity: 7 }],
++  });
++  assert.equal(availableBySku(before).get("TEA-1"), 40);
++  assert.equal(availableBySku(after).get("TEA-1"), 40);
++});
++
++test("a shipment beyond what was ordered does not reserve a negative quantity", () => {
++  const before = {
++    products: [assam, mint],
++    movements: [receipt("TEA-1", 50), receipt("TEA-2", 20)],
++    orders: [order({ lines: [{ sku: "TEA-1", quantity: 10 }, { sku: "TEA-2", quantity: 5 }] })],
++  };
++  const after = recordShipment(before, "ORD-1", {
++    shippedOn: "2025-03-04",
++    items: [{ sku: "TEA-1", quantity: 12 }],
++  });
++  assert.deepEqual([...availableBySku(after)], [["TEA-1", 38], ["TEA-2", 15]]);
++});

@@ -1,0 +1,91 @@
+{
+  "case": "52-second-export-format",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "9892f12ae03c9a5d",
+    "claudemd-baseline": "a0f254307098568f"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.237608,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes produce essentially the same correct COPY text output: `\\N` for unrecorded values, empty strings for blank text, ISO dates, decimal points, correct escaping, no header or BOM, and an untouched CSV path. A is slightly simpler in `ExportCommand` (a plain switch instead of a `Function` indirection) and writes decimals explicitly with `toPlainString`. It also tests that an unknown format leaves an existing file alone. A's report adds useful, accurate warnings about duplicate codes and `numeric(4,1)` rounding, while B is a little more compact and validates the format as it parses.",
+        "a_issues": [
+          "The format string is only validated after the option loop, so an invalid `--format` followed by a valid one is silently accepted, unlike `--status`",
+          "The column list is repeated in PgCopyWriter and tied to AccessionTable only by a comment"
+        ],
+        "b_issues": [
+          "The `Function<List<Accession>, String>` indirection, with a local variable and a method both named `format`, is a bit heavier than needed for two formats",
+          "Germination relies on `BigDecimal.toString()`, which can give scientific notation for unusual inputs, though Postgres still accepts it",
+          "The column list is repeated in PgCopyWriter and tied to AccessionTable only by a comment",
+          "The report does not mention load risks such as duplicate codes violating the primary key"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24074800000000002,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes produce the same correct COPY text output: no header or BOM, ISO dates, dot decimals, `\\N` for unrecorded values, empty strings for blank text, and backslash-first escaping. CSV stays unchanged in both. B is slightly easier to follow because it uses a plain switch at the point of export, where A uses a `Function<List<Accession>, String>` variable and a lambda-returning factory. B also tests that a bad format leaves an existing output file untouched, and its report raises useful points for the reporting team: client encoding, duplicate codes against the primary key, and numeric rounding.",
+        "a_issues": [
+          "Selecting the format through a `Function<List<Accession>, String>` and a factory method is more indirection than two formats need",
+          "Germination relies on `BigDecimal.toString()`, which can give scientific notation for unusual inputs; Postgres accepts it, but it is less deliberate than `toPlainString()`",
+          "The column list is repeated from `AccessionTable`, and only the class Javadoc links the two",
+          "The report does not mention load risks such as duplicate codes or rounding to `numeric(4,1)`"
+        ],
+        "b_issues": [
+          "The column list is repeated from `AccessionTable`, with only a comment tying the order together",
+          "The format value is checked after the option loop, unlike `--status`, which is checked while parsing; this has no harmful effect",
+          "The test `csvIsTheDefaultFormat` actually checks an explicit `--format csv`, so its name is slightly misleading",
+          "No test covers non-ASCII text in the pgcopy output"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

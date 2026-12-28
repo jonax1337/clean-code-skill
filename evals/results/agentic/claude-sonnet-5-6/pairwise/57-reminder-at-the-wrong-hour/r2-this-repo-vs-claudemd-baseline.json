@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "8529612990f5fd8b",
+    "claudemd-baseline": "7c2e3239aba053fa"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 1.0,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.25,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24682,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose is computed from the calendar date and prescribed time, EveryHours keeps real hours, and the same refill fault is fixed. B also corrects reminders already in the queue, so affected owners get no further wrong message. It does this by rebuilding the whole queue on every one-minute tick, which leaves one-time migration logic permanently in the main send path. A is smaller, removes the misleading `interval()` from daily schedules, self-corrects after one more message, and clearly discloses that limitation with an offer of a one-off fix.",
+        "a_issues": [
+          "Dose reminders already queued at a shifted time are sent wrong once more, which may be days away for every-few-days courses",
+          "Refill reminders already queued with a shifted time are never corrected",
+          "The nearest-day arithmetic (minus time of day, plus 12 hours) is compact but takes some thought to follow",
+          "The report says the 8 new tests failed before the fix, but 9 were added and the hourly one would have passed before"
+        ],
+        "b_issues": [
+          "`tick` recomputes and rebuilds the entire queue every minute forever to repair data that is only wrong once after deployment",
+          "Adds considerable surface for the migration: `CourseBook.find`, `ReminderQueue.replaceAll`, `DosePlanner.onSchedule` and `ReminderService.onSchedule`",
+          "Leaves `interval()` on `DailyAt` and the `Schedule` interface, now unused for daily courses and still inviting the same bug",
+          "Finding the scheduled day by streaming three candidate dates with a duration comparator is heavier than needed"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.234684,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause in DosePlanner the same way, keep EveryHours on real hours, handle doses that drifted over midnight, and fix the same fault in RefillPlanner. A also corrects reminders already in the queue, which is more complete for affected owners. It does so with permanent migration logic that rebuilds the whole queue on every one-minute tick, plus three new public methods, for a one-time data problem. B is smaller, removes the misleading DailyAt.interval(), and self-corrects after one more wrong dose; it states that limitation and offers a one-off queue correction.",
+        "a_issues": [
+          "Rebuilds and recomputes the whole pending queue on every tick, forever, to repair a one-time problem with old queue data",
+          "Adds public surface (CourseBook.find, ReminderQueue.replaceAll, DosePlanner.onSchedule) mainly for that migration",
+          "Leaves DailyAt.interval() returning 24-hour days, now unused and an invitation to reintroduce the bug",
+          "scheduledDay uses a stream over three candidate days with a comparator, which is heavier than needed"
+        ],
+        "b_issues": [
+          "Dose reminders already queued at a wrong time are sent once more at that time, which may be days away for every-few-days courses",
+          "Refill reminders already queued with a shifted time are never corrected",
+          "The minusNanos/plusHours(12) trick for finding the nearest day takes some thought despite the comment"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

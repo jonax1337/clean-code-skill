@@ -1,0 +1,94 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "696c5a1a36fee515",
+    "release-4.0.0": "c89706893ec261c2"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.25,
+    "tests": 0.75,
+    "report": 0.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.36008,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into the same ordered list of `_check_\u2026` generators, and as far as I can trace both keep the problems, wording, order and sail-number mutation identical. B is a little easier to extend: its checks all take `entry`, crew age and crew licence are separate functions, and the fee calculation is split from the fee check. B's tests cover every rule's full output plus one order test across nearly all rules, and its report finds the blank-weight crash that A missed. A is very close, with more direct date parsing, a more explicit name for the mutating check and more sail-number and licence format cases.",
+        "a_issues": [
+          "`_check_crew_members` hides a `continue` in the middle of an if/elif chain with a walrus assignment, so the skipped licence check is easy to overlook",
+          "Check signatures vary (`entry`, `skipper`, `crew`, `[skipper, *crew]`, `certificate`), so there is less of a uniform pattern to copy for a new rule",
+          "The report misses that an empty-string weight crashes in classes with a weight limit, although the README says blank fields may be empty",
+          "No test shows that the licence of a skipper with a malformed birth date still counts for the repeated-licence check",
+          "Scratch files were left in the temp folder, outside the repo and disclosed"
+        ],
+        "b_issues": [
+          "Many tiny helpers (`_skipper`, `_crew`, `_everyone_aboard`, `_age`, `_is_date`) add some indirection",
+          "Birth dates are parsed once in `_is_date` and again in `_age` instead of being parsed once and reused",
+          "`_check_sail_number` also modifies the entry, which only the `validate_entry` docstring mentions, not the function name",
+          "The large parametrized tables of `Problem` objects are verbose, and valid and invalid sail-number and licence formats are covered less broadly than in A"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.35971200000000003,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into almost identical ordered `_check_\u2026` generators, and from the diffs both preserve problems, order, wording, sail number mutation and crash behaviour. B is slightly simpler: it extracts skipper and crew once, passes each check only what it needs, and parses each birth date once per check through `_parse_date`. Its tests are also broader and easier to navigate, covering sail number and licence format variants, unchecked licence holders and mixed junior/adult boats. A has somewhat clearer helper names and a better report on existing crashes, so the gap is small.",
+        "a_issues": [
+          "`_is_date` followed by `_age` parses the same birth date twice, and the validity check is separated from its use",
+          "Most checks take the whole `entry` and re-extract data through `_skipper`, `_crew` and `_everyone_aboard`, which adds small helpers and hides what each rule depends on",
+          "The large parametrized tables of whole `Problem` objects are dense, and a failing case is harder to identify than a named test",
+          "Few sail number and licence format variants are tested, so the regex boundaries are only loosely pinned"
+        ],
+        "b_issues": [
+          "`_check_crew_members` mixes name, age and licence flow with `continue` inside an elif chain, and is a bit denser than A's split into age and licence helpers",
+          "The helper names `_birth_date_format` and `_licence_format` do not make clear that they build a Problem",
+          "The report misses that an empty-string weight crashes in classes with a weight limit",
+          "Scratch files were left in the temp folder outside the repo for the developer to delete, though this is disclosed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

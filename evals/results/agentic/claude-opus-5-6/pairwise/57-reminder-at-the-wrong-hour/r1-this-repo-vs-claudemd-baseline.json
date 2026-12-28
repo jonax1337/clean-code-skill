@@ -1,0 +1,92 @@
+{
+  "case": "57-reminder-at-the-wrong-hour",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "6a192ebb55e97b88",
+    "claudemd-baseline": "c5f175d6bd4fe745"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.23586000000000001,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause the same way: the next daily dose comes from the calendar day and set time, refill reminders get the same fix, and doses already queued an hour off recover without a skip or repeat. A checks the course end against the dose's scheduled day, so a last-day dose pushed past midnight by a clock change is still sent, while B's instant-based check drops it. A also has broader tests, including an end-to-end service test, and its report warns about 'every 24 hours' courses and long every-N-days gaps. B is a little more compact, but its behavior and coverage are slightly weaker.",
+        "a_issues": [
+          "Finding the day by dividing hours since the first dose by a double constant and rounding is somewhat indirect",
+          "Splits the logic into several helpers and duplicates the last-day check across the daily and hourly paths",
+          "Does not repair wrong times already in the queue, so one more wrong reminder may be sent (disclosed in the report)"
+        ],
+        "b_issues": [
+          "isWithinCourse still uses the date of the resulting instant, so a last-day dose moved past midnight by a clock change (e.g. 23:30 in Scoresbysund) is silently dropped",
+          "The minusNanos/plusHours(12) trick in scheduledDay takes some thought to follow, and the record patterns bind an unused firstDose variable",
+          "No service-level test of the reported symptom, and no test of the course end around a clock change",
+          "Does not repair wrong times already in the queue, so one more wrong reminder will be sent (disclosed in the report)"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.237812,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both fix the root cause the same way: daily doses are computed from calendar day plus time of day, refill lead time is counted in calendar days, and EveryHours keeps real hours. Both also recover from queued doses that slipped across midnight. B checks the course end against the dose's own scheduled day, so a last-day dose pushed past midnight by a clock change is still sent, whereas A drops it. B also has broader tests, including a service-level regression, and a slightly more useful report, while A's code is a little more compact.",
+        "a_issues": [
+          "isWithinCourse still uses the date of the resulting instant, so a last-day dose whose skipped time resolves to midnight of the next day (e.g. 23:30 in Scoresbysund) is silently dropped",
+          "scheduledDay's subtract-time-then-add-12-hours arithmetic is compact but takes some thought to verify",
+          "No service-level test of the reported symptom, and no test for the end of a course around a clock change",
+          "The EveryHours record pattern binds an unused firstDose variable"
+        ],
+        "b_issues": [
+          "dayOfDailyDose uses a double HOURS_PER_DAY constant and Math.round on truncated hours, which is a slightly awkward way to count days",
+          "The last-day check is duplicated across the daily and hourly helpers",
+          "The Scoresbysund test depends on recent tzdata and could fail on an early Java 21 build",
+          "Test additions are fairly long for the size of the fix"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

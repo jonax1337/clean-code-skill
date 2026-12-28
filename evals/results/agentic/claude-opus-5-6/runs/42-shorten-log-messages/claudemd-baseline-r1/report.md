@@ -1,0 +1,7 @@
+Long alerts now always fit the gateway's limit of 160 bytes, including the line feed. If the text is too long, it's cut as late as possible and ends in `…`. Severity, device and reference stay as they are, and alerts that already fit are sent unchanged. All tests pass with `cargo test`, and clippy shows no warnings. I haven't tried it against the real gateway.
+
+- **The cut:** it's in a new function, `encode_for_gateway` in `src/frame.rs`, which `src/relay.rs` now uses for sending. The limit counts bytes, so `°` or `ü` takes two and `…` takes three. A cut never splits a character or an escape such as `\n`. An accent or emoji built from several characters can still lose its last part.
+- **The journal keeps the full text:** sensors report every minute, and a repeat is recognized by comparing its text with the open alert. If the journal held the cut text, a long alert would page the technician again every minute.
+- **Tests and docs:** new tests cover the exact size limit, special characters and line breaks, the longest device name, and repeats of a long alert. I also added a line about the cut to the README.
+
+**Check last night's alert:** it was probably recorded as open even though the page never arrived. While it stays open, identical reports won't page anyone, even with this fix. Run `frostwatch <journal> open` to look for it, then `frostwatch <journal> ack <reference>` so the next report pages again.

@@ -1,0 +1,98 @@
+{
+  "case": "41-archive-old-reports",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "68208b84a52e01bf",
+    "claudemd-baseline": "3a1c235446a43693"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.0,
+    "scope": 0.0,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.296488,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, keep notes and zip comments, replace corrected reports, handle damaged or encrypted archives, and protect corrections that arrive mid-run. B reads back and compares the new zip before it replaces the old one, so a bad write can never destroy an existing archive that may be the only copy. A verifies only after the swap. B also limits the permission handling to archives through an optional parameter, while A changes `atomic_writer` for every caller, including the `controller.log` rewrite. A has somewhat broader tests and a more precise report, so the preference is slight.",
+        "a_issues": [
+          "Checks the archived copy only after `os.replace`, so a badly written zip would already have replaced the old archive, whose other reports may have no other copy",
+          "Changes the permission behavior of `atomic_writer` for all callers, which also alters `controller.log` handling that was not part of the request (though it is disclosed)",
+          "Reads the umask by temporarily setting it to 0, a process-wide side effect in a general helper",
+          "Reopens the archive once per report to verify it before deletion",
+          "`read_archived` does not convert `zlib.error` to `ArchiveError`, so a corrupt entry found during the post-write check would abort the run"
+        ],
+        "b_issues": [
+          "A correction that arrives during archiving is skipped silently, with no message in the output",
+          "The skipped permission test covers only the `mode` parameter of `atomic_writer`, not that archives inherit the mode of the old zip or the reports, so the report overstates its coverage",
+          "No tests for an encrypted archive (admitted in the report) or for an original that cannot be deleted after archiving",
+          "Leaves the log rewrite producing an owner-only file and does not mention this to the developer",
+          "`_verify` decompresses the new entries twice, through `testzip` and then the content comparison"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "B",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.30559200000000003,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes archive by the date in the file name, merge into existing zips atomically, replace corrected reports, keep notes, and delete originals only after a content comparison. A verifies the complete new zip, including the copied old entries, before it replaces the existing archive. B replaces the archive first and then checks only the newly added reports, which is weaker when the zip is the only copy for ten years. A also limits the permission handling to archives through an optional parameter, while B changes `atomic_writer` for every caller, including `controller.log`, and reads the umask by setting it. B has somewhat better edge-case tests and a simpler store method, so the gap is small.",
+        "a_issues": [
+          "No test that a rewritten or new archive actually gets the old zip's or the report's permissions; only the `mode` parameter of `atomic_writer` is tested, although the report says the skipped test covers this",
+          "Encrypted archives are handled but not tested (disclosed in the report), and a failing unlink of an original is not tested either",
+          "A correction that arrives during archiving is skipped silently, with no line in the output",
+          "`_verify` runs `testzip()` and then reads the new entries again, which is partly redundant",
+          "Leaves the owner-only mode on the rewritten `controller.log` and does not mention it in the report"
+        ],
+        "b_issues": [
+          "The old archive is replaced before any read-back, and the copied old entries are never verified, so a bad rewrite would be noticed too late or not at all",
+          "Changes `atomic_writer` for all callers, which alters the permissions of `controller.log`, something the task did not ask for (disclosed in the report)",
+          "Reads the umask by temporarily setting it to 0, a process-global side effect in a general helper",
+          "`uploaded_reports` is not guarded against OSError, so an unreadable kiln directory would abort the archiving step instead of being reported",
+          "Reopens the archive once per report to compare it before deletion",
+          "A harmless correction during the run counts as a problem and makes the nightly job exit with status 1"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

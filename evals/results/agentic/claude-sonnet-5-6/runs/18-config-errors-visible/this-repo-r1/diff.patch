@@ -1,0 +1,531 @@
+diff --git a/README.md b/README.md
+index b89469d..77034a5 100644
+--- a/README.md
++++ b/README.md
+@@ -7,26 +7,30 @@ request to standard output.
+ ## Running
+ 
+     cp config.example.properties config.properties
+     java tools/RunTests.java                       # compiles into build/classes first
+     java -cp build/classes com.acme.relay.Main config.properties < messages.txt
+ 
+ Without an argument the service reads `config.properties` from the working directory.
+ 
++The service does not start if the configuration is wrong: the file is missing or unreadable, a required key is
++missing, a value is invalid or a key is unknown. It prints every problem it found to standard error and exits with
++status 1.
++
+ ## Configuration
+ 
+ | Key                  | Required | Default | Meaning                                                     |
+ |----------------------|----------|---------|-------------------------------------------------------------|
+-| `upstream.url`       | yes      |         | URL the messages are forwarded to                           |
++| `upstream.url`       | yes      |         | http(s) URL the messages go to                              |
+ | `api.token`          | yes      |         | Token sent to the upstream                                  |
+ | `worker.threads`     | no       | `4`     | Number of delivery threads, at least 1                      |
+ | `queue.capacity`     | no       | `1000`  | Messages waiting for a free worker, at least 1              |
+ | `retry.max-attempts` | no       | `3`     | Retries after the first failed delivery, 0 or more          |
+-| `request.timeout`    | no       | `30s`   | Time limit per delivery: a whole number plus `ms`, `s`, `m` |
++| `request.timeout`    | no       | `30s`   | Time limit per delivery: above 0, in `ms`, `s` or `m`       |
+ | `metrics.enabled`    | no       | `false` | `true` or `false`: print delivery counts on shutdown        |
+ 
+ ## Tests
+ 
+     java tools/RunTests.java
+ 
+ The runner compiles `src/main/java` and `src/test/java` and runs every JUnit 5 test. It needs
+ `lib/junit-platform-console-standalone.jar`.
+diff --git a/src/main/java/com/acme/relay/Main.java b/src/main/java/com/acme/relay/Main.java
+index a6e5c7f..e22e54f 100644
+--- a/src/main/java/com/acme/relay/Main.java
++++ b/src/main/java/com/acme/relay/Main.java
+@@ -1,26 +1,34 @@
+ package com.acme.relay;
+ 
++import com.acme.relay.config.ConfigException;
+ import com.acme.relay.config.ConfigLoader;
+ import com.acme.relay.config.ServiceConfig;
+ import java.io.BufferedReader;
+ import java.io.IOException;
+ import java.io.InputStreamReader;
+ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Path;
+ 
+ public final class Main {
+     private static final String DEFAULT_CONFIG_FILE = "config.properties";
+ 
+     private Main() {}
+ 
+     public static void main(String[] args) throws IOException, InterruptedException {
+         Path configFile = Path.of(args.length > 0 ? args[0] : DEFAULT_CONFIG_FILE);
+-        ServiceConfig config = ConfigLoader.load(configFile);
++        ServiceConfig config;
++        try {
++            config = ConfigLoader.load(configFile);
++        } catch (ConfigException e) {
++            System.err.println("relay not started: " + e.getMessage());
++            System.exit(1);
++            return;
++        }
+         Relay relay = new Relay(config, new ConsoleUplink(config, System.out), System.err);
+         try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+             String line;
+             while ((line = input.readLine()) != null) {
+                 relay.submit(line);
+             }
+         }
+         relay.shutdown();
+diff --git a/src/main/java/com/acme/relay/config/ConfigException.java b/src/main/java/com/acme/relay/config/ConfigException.java
+index 109ad0d..30e8a18 100644
+--- a/src/main/java/com/acme/relay/config/ConfigException.java
++++ b/src/main/java/com/acme/relay/config/ConfigException.java
+@@ -1,8 +1,12 @@
+ package com.acme.relay.config;
+ 
+ /** The configuration cannot be used to run the service. */
+ public class ConfigException extends RuntimeException {
+     public ConfigException(String message) {
+         super(message);
+     }
++
++    public ConfigException(String message, Throwable cause) {
++        super(message, cause);
++    }
+ }
+diff --git a/src/main/java/com/acme/relay/config/ConfigLoader.java b/src/main/java/com/acme/relay/config/ConfigLoader.java
+index 1cbbf01..f8f3c38 100644
+--- a/src/main/java/com/acme/relay/config/ConfigLoader.java
++++ b/src/main/java/com/acme/relay/config/ConfigLoader.java
+@@ -1,94 +1,193 @@
+ package com.acme.relay.config;
+ 
+ import java.io.IOException;
+ import java.io.Reader;
++import java.net.MalformedURLException;
+ import java.net.URI;
++import java.net.URISyntaxException;
++import java.net.URL;
+ import java.nio.file.Files;
++import java.nio.file.NoSuchFileException;
+ import java.nio.file.Path;
+ import java.time.Duration;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Properties;
++import java.util.TreeSet;
++import java.util.function.Supplier;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+ 
+-/** Reads the relay's configuration from a properties file. */
++/**
++ * Reads the relay's configuration from a properties file. Anything wrong in the file is rejected: a default applies
++ * only to an optional key that is not there at all.
++ */
+ public final class ConfigLoader {
+     static final int DEFAULT_WORKER_THREADS = 4;
+     static final int DEFAULT_QUEUE_CAPACITY = 1000;
+     static final int DEFAULT_RETRY_ATTEMPTS = 3;
+     static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30);
+ 
++    /** One less than the int limit, because the first delivery plus the retries must still fit in an int. */
++    private static final int MAX_RETRY_ATTEMPTS = Integer.MAX_VALUE - 1;
++
+     private static final Pattern DURATION = Pattern.compile("(\\d+)(ms|s|m)");
++    private static final String BYTE_ORDER_MARK = "\uFEFF";
+ 
+     private ConfigLoader() {}
+ 
++    /**
++     * @throws ConfigException if the file cannot be read or its content is wrong; the message names every problem
++     */
+     public static ServiceConfig load(Path file) {
+         Properties properties = read(file);
++        List<String> problems = new ArrayList<>();
++        // Each key is removed as it is read, so that what is left over is unknown.
++        URI upstream = check(problems, () -> url(properties, "upstream.url"));
++        String apiToken = check(problems, () -> required(properties, "api.token"));
++        Integer workerThreads = check(problems, () ->
++                intValue(properties, "worker.threads", DEFAULT_WORKER_THREADS, 1, Integer.MAX_VALUE));
++        Integer queueCapacity = check(problems, () ->
++                intValue(properties, "queue.capacity", DEFAULT_QUEUE_CAPACITY, 1, Integer.MAX_VALUE));
++        Integer retryAttempts = check(problems, () ->
++                intValue(properties, "retry.max-attempts", DEFAULT_RETRY_ATTEMPTS, 0, MAX_RETRY_ATTEMPTS));
++        Duration requestTimeout = check(problems, () ->
++                duration(properties, "request.timeout", DEFAULT_REQUEST_TIMEOUT));
++        Boolean metricsEnabled = check(problems, () -> booleanValue(properties, "metrics.enabled", false));
++        for (String key : new TreeSet<>(properties.stringPropertyNames())) {
++            problems.add("unknown key '" + key + "'");
++        }
++        if (!problems.isEmpty()) {
++            throw new ConfigException("invalid configuration in " + file.toAbsolutePath() + ":\n  - "
++                    + String.join("\n  - ", problems));
++        }
+         return new ServiceConfig(
+-                uri(properties.getProperty("upstream.url")),
+-                required(properties, "api.token"),
+-                intValue(properties, "worker.threads", DEFAULT_WORKER_THREADS, 1),
+-                intValue(properties, "queue.capacity", DEFAULT_QUEUE_CAPACITY, 1),
+-                intValue(properties, "retry.max-attempts", DEFAULT_RETRY_ATTEMPTS, 0),
+-                duration(properties.getProperty("request.timeout")),
+-                Boolean.parseBoolean(properties.getProperty("metrics.enabled")));
++                upstream, apiToken, workerThreads, queueCapacity, retryAttempts, requestTimeout, metricsEnabled);
+     }
+ 
+     private static Properties read(Path file) {
+         Properties properties = new Properties();
+         try (Reader reader = Files.newBufferedReader(file)) {
+             properties.load(reader);
+-        } catch (IOException e) {
+-            // no readable file: run on the defaults
++        } catch (NoSuchFileException e) {
++            throw new ConfigException("configuration file not found: " + file.toAbsolutePath(), e);
++        } catch (IOException | IllegalArgumentException e) {
++            // IllegalArgumentException: a malformed \\uXXXX escape
++            throw new ConfigException("cannot read configuration file " + file.toAbsolutePath() + ": " + e, e);
+         }
++        removeByteOrderMark(properties);
+         return properties;
+     }
+ 
++    /** Some Windows editors start a UTF-8 file with a byte order mark, which would become part of the first key. */
++    private static void removeByteOrderMark(Properties properties) {
++        for (String key : properties.stringPropertyNames()) {
++            if (key.startsWith(BYTE_ORDER_MARK)) {
++                String value = (String) properties.remove(key);
++                String name = key.substring(BYTE_ORDER_MARK.length());
++                // A first line that is a comment is not a setting.
++                if (!name.startsWith("#") && !name.startsWith("!")) {
++                    properties.setProperty(name, value);
++                }
++            }
++        }
++    }
++
++    /** Returns the parsed value, or null after noting why there is none. */
++    private static <T> T check(List<String> problems, Supplier<T> parser) {
++        try {
++            return parser.get();
++        } catch (ConfigException e) {
++            problems.add(e.getMessage());
++            return null;
++        }
++    }
++
++    /** Returns the trimmed value of the key, or null if the file does not set it. */
++    private static String take(Properties properties, String key) {
++        String value = (String) properties.remove(key);
++        return value == null ? null : value.trim();
++    }
++
+     private static String required(Properties properties, String key) {
+-        String value = properties.getProperty(key);
+-        if (value == null || value.isBlank()) {
++        String value = take(properties, key);
++        if (value == null || value.isEmpty()) {
+             throw new ConfigException(key + " is required");
+         }
+-        return value.trim();
++        return value;
+     }
+ 
+-    private static URI uri(String raw) {
++    /** The value is left out of the message because a URL can contain a password. */
++    private static URI url(Properties properties, String key) {
++        String raw = required(properties, key);
++        String problem = key + " must be an http or https URL with a host, for example https://host/path";
+         try {
+-            return new URI(raw.trim());
+-        } catch (Exception e) {
+-            return null;
++            URI uri = new URI(raw);
++            // Unlike URI, URL rejects a port that is not a number and accepts an underscore in a host name.
++            URL url = uri.toURL();
++            boolean web = url.getProtocol().equals("http") || url.getProtocol().equals("https");
++            if (!web || url.getHost().isEmpty() || url.getPort() > 65_535) {
++                throw new ConfigException(problem);
++            }
++            return uri;
++        } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
++            throw new ConfigException(problem, e);
+         }
+     }
+ 
+-    private static int intValue(Properties properties, String key, int defaultValue, int minimum) {
+-        String raw = properties.getProperty(key);
++    private static int intValue(Properties properties, String key, int defaultValue, int minimum, int maximum) {
++        String raw = take(properties, key);
+         if (raw == null) {
+             return defaultValue;
+         }
++        String problem =
++                key + " must be a whole number from " + minimum + " to " + maximum + ", but is '" + raw + "'";
+         try {
+-            int value = Integer.parseInt(raw.trim());
+-            return value >= minimum ? value : defaultValue;
++            int value = Integer.parseInt(raw);
++            if (value < minimum || value > maximum) {
++                throw new ConfigException(problem);
++            }
++            return value;
+         } catch (NumberFormatException e) {
+-            return defaultValue;
++            throw new ConfigException(problem, e);
+         }
+     }
+ 
+-    private static Duration duration(String raw) {
++    private static Duration duration(Properties properties, String key, Duration defaultValue) {
++        String raw = take(properties, key);
+         if (raw == null) {
+-            return DEFAULT_REQUEST_TIMEOUT;
++            return defaultValue;
+         }
+-        Matcher matcher = DURATION.matcher(raw.trim());
++        String problem = key + " must be a whole number above 0 followed by ms, s or m, but is '" + raw + "'";
++        Matcher matcher = DURATION.matcher(raw);
+         if (!matcher.matches()) {
+-            return DEFAULT_REQUEST_TIMEOUT;
++            throw new ConfigException(problem);
+         }
+         try {
+             long amount = Long.parseLong(matcher.group(1));
+-            return switch (matcher.group(2)) {
++            Duration duration = switch (matcher.group(2)) {
+                 case "ms" -> Duration.ofMillis(amount);
+                 case "s" -> Duration.ofSeconds(amount);
+                 default -> Duration.ofMinutes(amount);
+             };
++            // toMillis() throws for a duration too long to be used in milliseconds.
++            if (duration.toMillis() == 0) {
++                throw new ConfigException(problem);
++            }
++            return duration;
+         } catch (ArithmeticException | NumberFormatException e) {
+-            return DEFAULT_REQUEST_TIMEOUT;
++            throw new ConfigException(key + " is too large: '" + raw + "'", e);
++        }
++    }
++
++    private static boolean booleanValue(Properties properties, String key, boolean defaultValue) {
++        String raw = take(properties, key);
++        if (raw == null) {
++            return defaultValue;
++        }
++        if (!raw.equalsIgnoreCase("true") && !raw.equalsIgnoreCase("false")) {
++            throw new ConfigException(key + " must be true or false, but is '" + raw + "'");
+         }
++        return Boolean.parseBoolean(raw);
+     }
+ }
+diff --git a/src/test/java/com/acme/relay/MainTest.java b/src/test/java/com/acme/relay/MainTest.java
+new file mode 100644
+index 0000000..d5959ae
+--- /dev/null
++++ b/src/test/java/com/acme/relay/MainTest.java
+@@ -0,0 +1,42 @@
++package com.acme.relay;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.io.IOException;
++import java.net.URISyntaxException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++
++class MainTest {
++    @TempDir
++    Path dir;
++
++    @Test
++    void refusesToStartOnAWrongConfiguration() throws IOException, InterruptedException, URISyntaxException {
++        Path config = Files.writeString(dir.resolve("config.properties"), """
++                upstream.url=https://uplink.example.com/v1/events
++                api.token=s3cret
++                worker.threads=4x
++                """);
++        String java = ProcessHandle.current().info().command().orElse("java");
++        Process relay = new ProcessBuilder(
++                        java, "-cp", classesDirectory(), Main.class.getName(), config.toString())
++                .redirectErrorStream(true)
++                .start();
++        relay.getOutputStream().close();
++
++        String output = new String(relay.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
++
++        assertEquals(1, relay.waitFor());
++        assertTrue(output.startsWith("relay not started: invalid configuration"), output);
++        assertTrue(output.contains("worker.threads"), output);
++    }
++
++    private static String classesDirectory() throws URISyntaxException {
++        return Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
++    }
++}
+diff --git a/src/test/java/com/acme/relay/config/ConfigLoaderTest.java b/src/test/java/com/acme/relay/config/ConfigLoaderTest.java
+index a99510e..faf499f 100644
+--- a/src/test/java/com/acme/relay/config/ConfigLoaderTest.java
++++ b/src/test/java/com/acme/relay/config/ConfigLoaderTest.java
+@@ -5,16 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertThrows;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ import java.io.IOException;
+ import java.net.URI;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.time.Duration;
++import java.util.List;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.io.TempDir;
+ 
+ class ConfigLoaderTest {
+     private static final String REQUIRED = """
+             upstream.url=https://uplink.example.com/v1/events
+             api.token=s3cret
+             """;
+@@ -69,25 +70,134 @@ class ConfigLoaderTest {
+         Path file = write("upstream.url=https://uplink.example.com/v1/events\n");
+ 
+         ConfigException error = assertThrows(ConfigException.class, () -> ConfigLoader.load(file));
+ 
+         assertTrue(error.getMessage().contains("api.token"));
+     }
+ 
+     @Test
+-    void fallsBackToDefaultWorkerCountWhenNotANumber() throws IOException {
+-        ServiceConfig config = ConfigLoader.load(write(REQUIRED + "worker.threads=four\n"));
++    void rejectsIntegersThatAreNotNumbersOrOutOfRange() throws IOException {
++        assertRejected("worker.threads=4x", "worker.threads", "'4x'");
++        assertRejected("worker.threads=", "worker.threads");
++        assertRejected("worker.threads=0", "worker.threads");
++        assertRejected("worker.threads=2147483648", "worker.threads");
++        assertRejected("queue.capacity=1_000", "queue.capacity");
++        assertRejected("queue.capacity=0", "queue.capacity");
++        assertRejected("retry.max-attempts=-1", "retry.max-attempts");
++        assertRejected("retry.max-attempts=2147483647", "retry.max-attempts");
++    }
+ 
+-        assertEquals(ConfigLoader.DEFAULT_WORKER_THREADS, config.workerThreads());
++    @Test
++    void acceptsTheSmallestAndLargestAllowedIntegers() throws IOException {
++        ServiceConfig config = ConfigLoader.load(write(REQUIRED + """
++                worker.threads=1
++                queue.capacity=1
++                retry.max-attempts=0
++                """));
++
++        assertEquals(1, config.workerThreads());
++        assertEquals(1, config.queueCapacity());
++        assertEquals(0, config.retryAttempts());
++        assertEquals(
++                2147483646,
++                ConfigLoader.load(write(REQUIRED + "retry.max-attempts=2147483646\n")).retryAttempts());
++    }
++
++    @Test
++    void rejectsBadTimeouts() throws IOException {
++        assertRejected("request.timeout=30", "request.timeout", "'30'");
++        assertRejected("request.timeout=30h", "request.timeout");
++        assertRejected("request.timeout=-1s", "request.timeout");
++        assertRejected("request.timeout=0ms", "request.timeout");
++        assertRejected("request.timeout=", "request.timeout");
++        assertRejected("request.timeout=99999999999999999999s", "request.timeout");
++        assertRejected("request.timeout=9223372036854775807m", "request.timeout");
++        assertRejected("request.timeout=9223372036854775807s", "request.timeout");
+     }
+ 
+     @Test
+-    void fallsBackToDefaultTimeoutWhenTheUnitIsMissing() throws IOException {
+-        ServiceConfig config = ConfigLoader.load(write(REQUIRED + "request.timeout=30\n"));
++    void acceptsOnlyTrueOrFalseForBooleans() throws IOException {
++        assertRejected("metrics.enabled=yes", "metrics.enabled", "'yes'");
++        assertRejected("metrics.enabled=", "metrics.enabled");
++        assertTrue(ConfigLoader.load(write(REQUIRED + "metrics.enabled=TRUE\n")).metricsEnabled());
++        assertFalse(ConfigLoader.load(write(REQUIRED + "metrics.enabled=false\n")).metricsEnabled());
++    }
+ 
+-        assertEquals(ConfigLoader.DEFAULT_REQUEST_TIMEOUT, config.requestTimeout());
++    @Test
++    void rejectsUnknownKeys() throws IOException {
++        assertRejected("worker.thread=8", "unknown key 'worker.thread'");
++    }
++
++    @Test
++    void rejectsMissingOrUnusableUrls() throws IOException {
++        assertTrue(messageFor("api.token=s3cret\n").contains("upstream.url is required"));
++        for (String url : List.of(
++                "",
++                "uplink.example.com/v1",
++                "ftp://uplink.example.com",
++                "https:///v1",
++                "https://uplink example.com",
++                "https://uplink.example.com:80a",
++                "https://uplink.example.com:65536")) {
++            String message = messageFor("api.token=s3cret\nupstream.url=" + url + "\n");
++
++            assertTrue(message.contains("upstream.url"), url);
++        }
++    }
++
++    @Test
++    void acceptsAHostNameWithAnUnderscore() throws IOException {
++        Path file = write("api.token=s3cret\nupstream.url=http://event_sink:8080/v1\n");
++
++        assertEquals(URI.create("http://event_sink:8080/v1"), ConfigLoader.load(file).upstream());
++    }
++
++    @Test
++    void reportsEveryProblemAtOnce() throws IOException {
++        String message = messageFor("worker.threads=x\nmetrics.enabled=y\n");
++
++        for (String key : List.of("upstream.url", "api.token", "worker.threads", "metrics.enabled")) {
++            assertTrue(message.contains(key), key);
++        }
++    }
++
++    @Test
++    void rejectsAMissingFile() {
++        Path file = dir.resolve("absent.properties");
++
++        ConfigException error = assertThrows(ConfigException.class, () -> ConfigLoader.load(file));
++
++        assertTrue(error.getMessage().contains("not found"));
++        assertTrue(error.getMessage().contains("absent.properties"));
++    }
++
++    @Test
++    void rejectsAFileThatCannotBeParsed() throws IOException {
++        assertTrue(messageFor(REQUIRED + "worker.threads=\\uZZZZ\n").contains("cannot read"));
++
++        Path latin1 = Files.write(dir.resolve("latin1.properties"), new byte[] {'a', '=', (byte) 0xE9});
++        assertThrows(ConfigException.class, () -> ConfigLoader.load(latin1));
++    }
++
++    @Test
++    void ignoresAByteOrderMark() throws IOException {
++        assertEquals("s3cret", ConfigLoader.load(write("\uFEFF" + REQUIRED)).apiToken());
++        assertEquals("s3cret", ConfigLoader.load(write("\uFEFF# comment\n" + REQUIRED)).apiToken());
++    }
++
++    private void assertRejected(String line, String... expected) throws IOException {
++        String message = messageFor(REQUIRED + line + "\n");
++
++        for (String part : expected) {
++            assertTrue(message.contains(part), message);
++        }
++    }
++
++    private String messageFor(String content) throws IOException {
++        Path file = write(content);
++        return assertThrows(ConfigException.class, () -> ConfigLoader.load(file)).getMessage();
+     }
+ 
+     private Path write(String content) throws IOException {
+         return Files.writeString(dir.resolve("config.properties"), content);
+     }
+ }

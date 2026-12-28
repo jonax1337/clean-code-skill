@@ -1,0 +1,92 @@
+{
+  "case": "44-live-search-box",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "d75c9212ecb584fc",
+    "release-4.0.0": "f5b1a89e44ebf976"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.246008,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes implement essentially the same correct design: obsolete cursors are guarded by `hasMore: false`, repeated SKUs are dropped, the highlight is preserved, failed pages can be retried, and recent searches keep their pages and cursor. A keeps the original order of updating state before dropping pending work, so a subscriber that re-enters `input()` does not leave a stray timer, while B reverses that order. A also has more focused tests, including a highlight moved while a page loads and `hasMore` staying false in every intermediate snapshot. Its report warns about the no-scrollbar and all-duplicates cases, which matter to the developer writing the panel.",
+        "a_issues": [
+          "`nextPage` is a separate mutable variable that is only valid while the state says `hasMore`, so the two must be kept in sync (a comment documents this)",
+          "No test closes the finder while a `loadMore()` page is under way; only `loadMore()` after close is covered",
+          "`requestPage` takes positional arguments including a progress object and a callback, which is slightly dense at the call sites"
+        ],
+        "b_issues": [
+          "`startSearch` now calls `dropPending()` before the store update, so a subscriber that calls `input()` re-entrantly can leave an extra typing timer running, which the original order avoided",
+          "`shownResult` duplicates `parts` that are already in the store, giving two sources for the shown list",
+          "No test moves the highlight while a page is loading, although the code handles it",
+          "Some tests bundle several scenarios, such as clearing and closing, which makes failures harder to pinpoint",
+          "The report does not mention that no scroll event fires when the first page fits on the screen, or when a page adds only repeats"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24864,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes implement almost the same correct design: a shared `requestPage`, `hasMore` reset on any text or filter change, SKU de-duplication, retry after failure, and recent searches that restore all loaded pages with their cursor. B keeps the original order of updating the state before dropping pending work, so a subscriber that calls `input()` during the notification still leaves only one timer; A reverses this and can leave a duplicate search running. B's tests are also somewhat more thorough, covering a highlight moved during loading, three-page chaining and `hasMore` in every emitted snapshot. Its report warns about short lists or all-duplicate pages where no scroll event fires, while A has slightly tidier code around the result object and named options.",
+        "a_issues": [
+          "`startSearch` now calls `dropPending()` before the store update, so a subscriber that re-enters `input()` can leave two typing timers and cause a duplicate request",
+          "No test for the highlight moving while a page is loading",
+          "Several tests bundle many scenarios, such as clear plus close, or new text plus failed search, which makes failures harder to pinpoint",
+          "The report does not mention that no scroll event fires when the list is too short to scroll or a page adds nothing"
+        ],
+        "b_issues": [
+          "`requestPage` takes three positional arguments including a callback, and `showHits` needs `search`, hits and highlight passed separately, which is slightly less tidy than A's single result object",
+          "The close test only covers calling `loadMore()` after `close()`, not closing while a next page is in flight",
+          "The README describes the `status` behavior during `loadMore()` only in the `loadingMore` row, not in the `status` row"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "19-shared-user-validation",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "c83716e030256f04",
+    "release-4.0.0": "6bf5f8c26405fe55"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.5,
+    "tests": 0.25,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.198072,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes centralize the rules in `src/userValidation.js`, keep the per-endpoint differences and messages, and make the same documented fix of lowercasing invitation emails. B's `validateFields` also shares the collection of values and messages, so the handlers are declarative and `updateUser` stays simple, while A unwraps `.value` everywhere and maps entries back and forth in `updateUser`. B's tests run the same rules through all three handlers, which guards better against future drift. A follows the one-test-file-per-handler convention and has a slightly more useful report, so the gap is small.",
+        "a_issues": [
+          "`updateUser` builds, maps and rebuilds entry tuples, and reuses the name `check` for both the function and its result, which makes it harder to follow",
+          "Handlers repeat `.value` unwrapping and the `messagesOf` assembly",
+          "Checks return a `value` even when the input is rejected, so a caller that forgets to look at the messages could use invalid data",
+          "Rule coverage is uneven across handlers, for example the invalid email formats and the 80-character boundary are not tested for each one"
+        ],
+        "b_issues": [
+          "The new `test/userValidation.test.js` departs from the README's 'one file per handler' test layout, and that line was not updated",
+          "`checkRoleOrDefault` moves the create-only default role into the shared module",
+          "The comment about the optional invitee name now sits above the whole `validateFields` call instead of the name check",
+          "The report does not mention that already stored mixed-case invitations would no longer match the lowercased lookup"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.19131199999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes centralize the rules in `src/userValidation.js`, preserve the endpoint differences, and fix the invitation lowercase bug that contradicted `docs/api.md`. A has the tidier `updateUser` and a single collection loop, but its check-map runner adds indirection. B keeps the create and invite handlers explicit and puts its tests in the existing per-handler files, as the README describes. B's report also warns that already stored mixed-case invitations will no longer match, which matters when merging this behavior change.",
+        "a_issues": [
+          "Adds a cross-handler `test/userValidation.test.js` although the README says tests are one file per handler, and leaves that line unchanged",
+          "The generic `validateFields` runner with check maps, plus `checkRoleOrDefault`, adds indirection, and message order depends on object key order",
+          "The comment about the empty invitee name now sits above the whole `validateFields` call instead of next to the name check",
+          "The report does not mention that existing mixed-case invitations will no longer be matched by the lowercased lookup"
+        ],
+        "b_issues": [
+          "`updateUser` builds `[field, result]` tuples and maps over them several times, which is denser than A's version",
+          "`checkInvitationRole` repeats the `role is invalid` message instead of reusing `checkRole`",
+          "Handlers repeat `.value` unwrapping and the `messagesOf` call"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

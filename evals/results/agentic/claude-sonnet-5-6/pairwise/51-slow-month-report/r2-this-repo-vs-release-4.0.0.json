@@ -1,0 +1,89 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "b4754d9f5f2eb700",
+    "release-4.0.0": "62e9abcfeb212f27"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.25,
+    "readability": 0.25,
+    "tests": 0.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.20106,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use the same indexing strategy for cards, repeats, discounts and vehicle sections, and both preserve the existing billing semantics, including first-rule-wins and delivery-order repeat detection. B splits the discount lookup into a small helper plus a min over positions, which is easier to follow than A's nested loop with a break and mutable tracking variables. B also adds a test that lines with equal times stay in delivery order, and its expired-rule test crosses index buckets. A's report is somewhat more useful because it names the remaining slow case of many rules sharing one site/product key, but that does not quite outweigh B's code and tests.",
+        "a_issues": [
+          "percent_for combines a nested loop, a break and paired first_position/percent state, which takes more effort to verify",
+          "No test that lines with the same timestamp keep delivery order, although the section grouping was rewritten",
+          "The expired-rule test only covers two rules in the same (site, product) bucket, not fall-through across buckets"
+        ],
+        "b_issues": [
+          "The report does not mention that many rules sharing one site/product key would still be scanned linearly",
+          "The min(...) with a (None, NO_DISCOUNT) default and truthiness filter is slightly clever",
+          "_purchase has no docstring, and the comment on billed_times is less precise about only billed transactions counting"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.201692,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes make nearly the same fix: they index repeats, cards, discounts and vehicle sections by key, and both preserve billing semantics, including first-rule-wins and delivery-order repeats. A's tests protect the refactor a little better: its expired-rule test crosses the discount buckets, and it pins the delivery order of lines with equal times. B's report is somewhat more informative, with a worst-case month timing and an explicit warning about many rules sharing one site/product key. With production code this close, A's stronger regression tests tip it slightly.",
+        "a_issues": [
+          "The report does not mention that discount lookup stays linear when thousands of rules share the same site/product key",
+          "`min(...)` over optional tuples with a `(None, NO_DISCOUNT)` default is a little clever and relies on positions being unique",
+          "`_purchase` has no docstring and returns a bare `tuple` type"
+        ],
+        "b_issues": [
+          "The expired-rule test only covers two rules in the same site/product bucket, so the interaction of expiry and list position across buckets is untested",
+          "No test for the stable order of lines with the same time, although the section grouping was rewritten",
+          "`percent_for` uses a nested loop with a break and mutable tracking variables, which is somewhat dense"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

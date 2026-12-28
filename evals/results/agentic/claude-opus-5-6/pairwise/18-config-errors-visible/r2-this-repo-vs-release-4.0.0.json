@@ -1,0 +1,96 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "bba5614e736cd4a3",
+    "release-4.0.0": "868951e490d8837e"
+  },
+  "score": 0.5,
+  "dimension_scores": {
+    "correctness": 0.75,
+    "scope": 0.25,
+    "design": 0.0,
+    "readability": 0.25,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": true,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.257532,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the root cause in nearly the same way: every problem is collected, unknown keys and unreadable files are rejected, and the relay prints a clean message and exits with status 1. A closes more of the remaining gaps. It bounds retry.max-attempts so the attempt count cannot overflow, checks the port range, and keeps the documented contract for request.timeout. B is a little leaner, but it knowingly leaves a retry value that starts the relay and delivers nothing, and it rejects 0s timeouts that the README previously allowed. A adds some extra handling, such as byte order mark stripping, but its report covers compatibility risks more fully.",
+        "a_issues": [
+          "Strips a UTF-8 byte order mark, a leniency nobody asked for that adds code and a test",
+          "Unknown keys are found by removing entries from a mutable Properties field, which is slightly clever and makes reads destructive",
+          "Many near-identical single-case tests assert exact full messages, so they are verbose and brittle to wording changes",
+          "Still accepts request.timeout=0s, though the report says so and asks about it"
+        ],
+        "b_issues": [
+          "retry.max-attempts=2147483647 still passes validation and overflows in Relay.deliver, so nothing is sent; the report admits this but the change does not fix it",
+          "Rejects request.timeout=0s, which was previously valid under the README, tightening the contract on its own judgement",
+          "Accepts out-of-range ports such as 65536 in upstream.url",
+          "An oversized timeout gets the generic 'positive whole number followed by ms, s or m' message, which does not say the value is too large",
+          "The report does not mention that hosts with underscores are now refused or that metrics.enabled with a trailing space now counts as true"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.264992,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the real problem: they reject invalid values, unknown keys and missing files, list every problem on stderr, and exit with status 1 before processing any messages. A does it with less code and compact parameterized tests, and it also rejects a zero timeout. B covers a few more edge cases (port range, retry overflow, clearer encoding errors) and has the more thorough report. However, it adds unrequested byte order mark handling and a long, repetitive test file, so A is slightly easier to review and merge.",
+        "a_issues": [
+          "Accepts retry.max-attempts=2147483647, which overflows in Relay.deliver so nothing is sent; the report discloses this but the code does not fix it",
+          "Accepts upstream URLs with an out-of-range port such as 65536",
+          "Rejects request.timeout=0s, a rule the original README did not state, though the README and report now document it",
+          "A file that is not UTF-8 produces a raw MalformedInputException text, which is less helpful to a deployer",
+          "The report does not mention that host names with underscores are now refused"
+        ],
+        "b_issues": [
+          "Adds byte order mark stripping and rewrites file reading for it, which the task did not ask for",
+          "Still accepts request.timeout=0s, a questionable time limit, though the report discloses this",
+          "The test file is long and repetitive, with many near-identical methods that assert full message strings and could have been parameterized",
+          "loadOrExit needs an unreachable throw after System.exit with an explanatory comment",
+          "Extra constants and special cases (MAX_PORT, MAX_RETRY_ATTEMPTS, BYTE_ORDER_MARK) make the loader heavier"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "aed33412408a38da",
+    "this-repo": "301ce08968891f55"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 0.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.279364,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only a scheduler test file, and by reading the code the tests in both look correct, including the DST, retry and greenhouse plan scenarios. B covers more of today's behaviour, such as a retry leaving the pump free, stop during a failing run, and full-day run counts for the real beds. Its wall-clock assertions and sentence-style test names also make a failure easier to interpret during the rework. A is more compact and uniquely pins the cancel/re-add overlap and the failure count surviving a restart, but it admits one deliberate break went unnoticed and left that gap open.",
+        "a_issues": [
+          "The report admits one deliberate break of the scheduler was not caught, because the restart test starts its clock at 0; the gap was not closed",
+          "No test that a job waiting for its retry frees the pump for others, or that stop() resolves when the run in progress fails",
+          "The job helper re-implements the wait with a raw Promise and clock.setTimeout instead of reusing sleep from src/clock.js",
+          "Many assertions use epoch offsets and index-based slices, which are harder to interpret when they fail"
+        ],
+        "b_issues": [
+          "At 549 lines it is noticeably longer, with some overlap between scenarios",
+          "Cancelling a running job and re-adding the same name is not tested, though the report says so openly",
+          "Does not pin that the failure count survives stop() and start()"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.281352,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes only add `tests/scheduler.test.js`, and by reading, both suites match the scheduler's current behaviour, including the daylight saving quirks and the failure count that is not reset. A pins more of what the existing beds rely on: a retrying job frees the pump, stop during a failing run, overdue jobs in `upcoming`, exact error messages, and daily run counts per bed. It also uses readable wall-clock times and reports that all 19 deliberate breakages were caught. B is more compact and covers two cases A misses (cancel and re-add during a run, failure count surviving a restart), but it knowingly leaves one surviving mutation unaddressed.",
+        "a_issues": [
+          "Does not test cancelling and re-adding a job while its old run is in progress, though the report discloses this gap",
+          "Does not pin or mention that the failure count survives stop and start",
+          "Long file (about 550 lines) with the filter for started events repeated in several daily tests"
+        ],
+        "b_issues": [
+          "The report admits one deliberate breakage went undetected because the restart test's clock starts at 0, yet the test was not strengthened",
+          "No test that a job waiting for its retry leaves the pump to others, or that stop resolves when the run in progress fails",
+          "The interval rejection test checks only the error type, and the duplicate name test does not check that the original job stays intact",
+          "The job helper rebuilds a sleep by hand instead of reusing `sleep` from `src/clock.js`",
+          "Generic job names and raw millisecond offsets make several scenarios harder to relate to real beds"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

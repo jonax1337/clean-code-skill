@@ -1,0 +1,92 @@
+{
+  "case": "54-cover-the-scheduler",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "5323b8db2d5d287f",
+    "this-repo": "8520ca5fce0f2008"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.281628,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add only a scheduler test file, reuse FakeClock, appear to pass against the current code, and pin the surprising exhausted-retries behaviour with a comment. B protects the upcoming pause rework better: it also pins cancelling during a run that then fails, cancelling and re-adding a name mid-run, stopping during a failing run, restarting while a run is in progress, and leftover timers. A is more compact and easier to scan, but it leaves several of these cancel/stop interactions unpinned and only mentions one in its report. B's extra length mostly buys real coverage, so I would merge it.",
+        "a_issues": [
+          "Does not pin what happens when a job is cancelled or the scheduler is stopped during a run that then fails, though the report says this could matter for pausing",
+          "No test for cancelling and re-adding a name while its old run is in progress, or for stop followed by start during a run",
+          "No check that stop or cancel clears the pending timer, which matters for the process ending on Ctrl+C",
+          "The report waves away a surviving mutation as an artefact of the test clock starting at 0, when a different start time could have caught it"
+        ],
+        "b_issues": [
+          "At 545 lines and 42 tests it is long, with some overlap between the concurrency and failure tests",
+          "The timer-leak test uses a hand-written clock and counts timers, which ties it somewhat to the implementation",
+          "The report says a throwing onEvent on \"started\" leaves the bed marked as running, but misses that the resulting unhandled rejection would normally crash the process"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.274828,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes only add a well-built `tests/scheduler.test.js` on the existing `FakeClock`, leave `src/scheduler.js` untouched, and pin the core timing, priority, retry, cancel and stop behavior. A goes further on the interactions a pause feature is most likely to disturb: cancel during a run that then fails, re-adding a cancelled name while the old run is active, stop/start during a run, stop with a failing run, and leftover timers. B is more compact and easier to read, and it uniquely pins that a restart drops a pending retry. However, it reports the cancelled-run retry oddity without pinning it and leaves several of those lifecycle cases untested. Since the goal is a safety net before the rework, A's extra coverage outweighs its length.",
+        "a_issues": [
+          "At 545 lines and 42 tests it is long, with some overlap between the concurrency and failure tests, so there is more to maintain during the rework",
+          "Pins some incidental behavior, such as exact error messages and a retry announced for a cancelled job, which may cause churn if the rework improves it",
+          "Does not pin that a restart after stop drops a pending retry",
+          "The report says a throwing `onEvent` on \"started\" leaves the bed stuck, but does not mention that the unhandled rejection would normally end the process"
+        ],
+        "b_issues": [
+          "No test for cancelling a job during a run that then fails, although the report itself says this could matter for pausing",
+          "No test for re-adding a cancelled name while its old run is still active, or for stop followed by start during a run",
+          "No test that stop resolves when the run in progress fails, or that stop and cancel clear the pending timer",
+          "The interval rejection test checks only for `RangeError`, not the message"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

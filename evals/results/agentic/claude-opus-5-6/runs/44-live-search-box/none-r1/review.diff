@@ -1,0 +1,408 @@
+diff --git a/README.md b/README.md
+index c22670c..5e34ef8 100644
+--- a/README.md
++++ b/README.md
+@@ -13,16 +13,17 @@ finder.input("brake pad");
+ ```
+ 
+ ## Methods
+ 
+ | Method | What it does |
+ | --- | --- |
+ | `input(text)` | The text in the box changed. Searches after a pause of 250 ms, or shows the hits at once when the same search was made recently. Fewer than two characters empty the list. |
+ | `setInStockOnly(flag)` | Switches the stock filter and repeats the current search right away. |
++| `loadMore()` | Appends the next page of hits to `parts`. Does nothing while `hasMore` is `false` or a page is already on its way, so a scroll handler can call it freely. After a failure, calling it again retries the same page. |
+ | `moveHighlight(step)` | Moves the highlight down (`1`) or up (`-1`) and stops at both ends. |
+ | `highlightedPart()` | The highlighted part, or `null`. |
+ | `clear()` | Empties the box and the list. |
+ | `close()` | The panel is gone for good: nothing is requested and no subscriber is called any more. |
+ | `getState()` | The current state. |
+ | `subscribe(listener)` | Calls the listener with every new state; returns a function that unsubscribes. |
+ 
+ ## State
+@@ -30,16 +31,18 @@ finder.input("brake pad");
+ | Field | Meaning |
+ | --- | --- |
+ | `query` | The text in the box, as typed. |
+ | `inStockOnly` | Whether the stock filter is on. |
+ | `status` | `idle` (nothing to search for), `waiting` (for a pause in typing), `loading`, `ready` or `failed`. |
+ | `parts` | The hits in the order of the API, each SKU once. |
+ | `highlighted` | Index of the highlighted hit, `-1` for none. It goes back to `-1` when other hits replace the list. |
+ | `error` | Why the last request failed, as a sentence for the clerk; `null` as soon as there is a new attempt. |
++| `hasMore` | Whether `loadMore()` can add further hits. `false` from the moment the text or the filter changes until the new hits are there. |
++| `loadingMore` | Whether the next page is on its way. `status` stays `ready` meanwhile; if the page fails, `status` is `failed` and `hasMore` stays `true`. |
+ 
+ A state object is a snapshot. The app compares snapshots to decide what to redraw, so one that was handed out never
+ changes afterwards, and neither does its `parts` array.
+ 
+ Hits stay on the screen until there are others to show: while the clerk is typing, while a search is running, and also
+ when a request fails.
+ 
+ Once the text or the filter changes, or the box is cleared or closed, the request that is still under way is obsolete.
+diff --git a/src/part-search.js b/src/part-search.js
+index 50c732f..5e82bfd 100644
+--- a/src/part-search.js
++++ b/src/part-search.js
+@@ -1,86 +1,122 @@
+ import { describeError } from "./errors.js";
+ import { isSearchable, normalizeQuery } from "./query.js";
+ import { createRecentSearches } from "./recent-searches.js";
+ import { createStore } from "./store.js";
+ 
+ const TYPING_PAUSE_MS = 250;
+ const RECENT_SEARCHES = 10;
+ const NO_HIGHLIGHT = -1;
++const NO_MORE = { hasMore: false, loadingMore: false };
+ 
+ /** The search behind the box; the README describes the methods and the state. */
+ export function createPartSearch({ api, timers = globalThis }) {
+   const store = createStore({
+     query: "",
+     inStockOnly: false,
+     status: "idle",
+     parts: [],
+     highlighted: NO_HIGHLIGHT,
+     error: null,
++    ...NO_MORE,
+   });
+   const recent = createRecentSearches(RECENT_SEARCHES);
+   let typingTimer = null;
+   let request = null;
++  /** Where the list goes on: the search it belongs to and the cursor of its next page. */
++  let nextPage = null;
+   let closed = false;
+ 
+   function input(text) {
+     if (closed) {
+       return;
+     }
+-    store.update({ query: text });
++    store.update({ query: text, ...NO_MORE });
+     startSearch(TYPING_PAUSE_MS);
+   }
+ 
+   function setInStockOnly(inStockOnly) {
+     if (closed || inStockOnly === store.getState().inStockOnly) {
+       return;
+     }
+-    store.update({ inStockOnly });
++    store.update({ inStockOnly, ...NO_MORE });
+     startSearch(0);
+   }
+ 
+   function startSearch(pauseMs) {
+     dropPending();
+     const { query, inStockOnly } = store.getState();
+     const search = { query: normalizeQuery(query), inStockOnly };
+     if (!isSearchable(search.query)) {
+       store.update({ status: "idle", parts: [], highlighted: NO_HIGHLIGHT, error: null });
+       return;
+     }
+     const known = recent.recall(search);
+     if (known) {
+-      showParts(known);
++      showResult(search, known);
+     } else if (pauseMs > 0) {
+       store.update({ status: "waiting", error: null });
+       typingTimer = timers.setTimeout(() => runSearch(search), pauseMs);
+     } else {
+       runSearch(search);
+     }
+   }
+ 
+   async function runSearch(search) {
+     const current = new AbortController();
+     request = current;
+     store.update({ status: "loading", error: null });
+     try {
+-      const { parts } = await api.searchParts({ ...search, signal: current.signal });
++      const result = await api.searchParts({ ...search, signal: current.signal });
+       if (request === current) {
+-        recent.remember(search, parts);
+-        showParts(parts);
++        recent.remember(search, result);
++        showResult(search, result);
+       }
+     } catch (error) {
+       if (request === current) {
+         store.update({ status: "failed", error: describeError(error) });
+       }
+     }
+   }
+ 
+-  function showParts(parts) {
+-    store.update({ status: "ready", parts, highlighted: NO_HIGHLIGHT, error: null });
++  function showResult(search, { parts, nextCursor }) {
++    nextPage = { search, cursor: nextCursor };
++    store.update({
++      status: "ready",
++      parts,
++      highlighted: NO_HIGHLIGHT,
++      error: null,
++      hasMore: nextCursor !== null,
++      loadingMore: false,
++    });
++  }
++
++  async function loadMore() {
++    const { hasMore, loadingMore } = store.getState();
++    if (closed || !hasMore || loadingMore) {
++      return;
++    }
++    const { search, cursor } = nextPage;
++    const current = new AbortController();
++    request = current;
++    store.update({ status: "ready", error: null, loadingMore: true });
++    try {
++      const page = await api.searchParts({ ...search, cursor, signal: current.signal });
++      if (request === current) {
++        const parts = appendNew(store.getState().parts, page.parts);
++        recent.remember(search, { parts, nextCursor: page.nextCursor });
++        nextPage = { search, cursor: page.nextCursor };
++        store.update({ parts, hasMore: page.nextCursor !== null, loadingMore: false });
++      }
++    } catch (error) {
++      if (request === current) {
++        store.update({ status: "failed", error: describeError(error), loadingMore: false });
++      }
++    }
+   }
+ 
+   function dropPending() {
+     timers.clearTimeout(typingTimer);
+     request?.abort();
+     request = null;
+   }
+ 
+@@ -100,16 +136,23 @@ export function createPartSearch({ api, timers = globalThis }) {
+   function close() {
+     closed = true;
+     dropPending();
+   }
+ 
+   return {
+     input,
+     setInStockOnly,
++    loadMore,
+     moveHighlight,
+     highlightedPart,
+     clear: () => input(""),
+     close,
+     getState: store.getState,
+     subscribe: store.subscribe,
+   };
+ }
++
++/** The ranking is live, so a page can repeat parts that are already listed; those keep their place. */
++function appendNew(parts, more) {
++  const listed = new Set(parts.map((part) => part.sku));
++  return [...parts, ...more.filter((part) => !listed.has(part.sku))];
++}
+diff --git a/src/parts-api.js b/src/parts-api.js
+index 009b193..3d5ec7d 100644
+--- a/src/parts-api.js
++++ b/src/parts-api.js
+@@ -7,22 +7,29 @@ const PAGE_SIZE = 20;
+  * @property {string} sku
+  * @property {string} name
+  * @property {number} priceCents
+  * @property {number} stock
+  */
+ 
+ /** Client for the parts API; see the README for the endpoint. */
+ export function createPartsApi({ fetch, baseUrl }) {
+-  /** @returns {Promise<{ parts: Part[], nextCursor: string | null }>} */
+-  async function searchParts({ query, inStockOnly, signal }) {
++  /**
++   * Fetches the first page, or the one that `cursor` (the `nextCursor` of the page before) points to.
++   *
++   * @returns {Promise<{ parts: Part[], nextCursor: string | null }>}
++   */
++  async function searchParts({ query, inStockOnly, cursor = null, signal }) {
+     const params = new URLSearchParams({ q: query, limit: String(PAGE_SIZE) });
+     if (inStockOnly) {
+       params.set("in_stock", "1");
+     }
++    if (cursor !== null) {
++      params.set("cursor", cursor);
++    }
+     const response = await fetch(`${baseUrl}/parts?${params}`, { signal });
+     if (!response.ok) {
+       throw new ApiError(response.status);
+     }
+     const body = await response.json();
+     return { parts: body.items.map(toPart), nextCursor: body.next_cursor };
+   }
+ 
+diff --git a/tests/load-more.test.js b/tests/load-more.test.js
+new file mode 100644
+index 0000000..8ac3914
+--- /dev/null
++++ b/tests/load-more.test.js
+@@ -0,0 +1,139 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { item, setUpFinder, settle, skus } from "./support.js";
++
++/** A finder that shows BP-1 and BP-2, with a next page at `c1+`. */
++async function setUpFirstPage() {
++  const setUp = setUpFinder();
++  await (await setUp.search("Brake ")).answer([item("BP-1"), item("BP-2")], "c1+");
++  return setUp;
++}
++
++test("loadMore appends page after page until the last one", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  const first = finder.getState();
++  assert.equal(first.hasMore, true);
++  assert.equal(first.loadingMore, false);
++
++  finder.loadMore();
++  assert.equal(finder.getState().loadingMore, true);
++  assert.equal(finder.getState().status, "ready");
++  assert.deepEqual(Object.fromEntries(calls[1].params), { q: "brake", limit: "20", cursor: "c1+" });
++  await calls[1].answer([item("BP-3")], "c2");
++  assert.equal(finder.getState().hasMore, true);
++  assert.equal(finder.getState().loadingMore, false);
++
++  finder.loadMore();
++  assert.equal(calls[2].params.get("cursor"), "c2");
++  await calls[2].answer([item("BP-4")]);
++  assert.deepEqual(skus(finder.getState()), ["BP-1", "BP-2", "BP-3", "BP-4"]);
++  assert.equal(finder.getState().hasMore, false);
++  assert.deepEqual(skus(first), ["BP-1", "BP-2"]);
++
++  finder.loadMore();
++  assert.equal(calls.length, 3);
++});
++
++test("calling loadMore again while a page is on its way requests nothing", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  finder.loadMore();
++  finder.loadMore();
++  assert.equal(calls.length, 2);
++});
++
++test("a part that turns up again is listed once and the highlight stays", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  finder.loadMore();
++  finder.moveHighlight(1);
++  finder.moveHighlight(1);
++  await calls[1].answer([item("BP-2"), item("BP-3")]);
++  assert.deepEqual(skus(finder.getState()), ["BP-1", "BP-2", "BP-3"]);
++  assert.equal(finder.highlightedPart().sku, "BP-2");
++});
++
++test("loadMore carries the stock filter along", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  finder.setInStockOnly(true);
++  await calls[1].answer([item("BP-2")], "s1");
++  finder.loadMore();
++  assert.equal(calls[2].params.get("in_stock"), "1");
++  assert.equal(calls[2].params.get("cursor"), "s1");
++});
++
++test("a page that arrives after the text changed is ignored", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  finder.loadMore();
++  finder.input("chain");
++  assert.equal(calls[1].signal.aborted, true);
++  assert.equal(finder.getState().loadingMore, false);
++  await calls[1].answer([item("BP-3")]);
++  assert.deepEqual(skus(finder.getState()), ["BP-1", "BP-2"]);
++});
++
++test("the old hits cannot be continued once the search has changed", async () => {
++  const { finder, calls, search } = await setUpFirstPage();
++  finder.input("chain");
++  finder.loadMore();
++  assert.equal(finder.getState().hasMore, false);
++  assert.equal(finder.getState().status, "waiting");
++  assert.equal(calls.length, 1);
++
++  const chain = await search("chain");
++  finder.loadMore();
++  await chain.answerStatus(503);
++  finder.loadMore();
++  assert.equal(finder.getState().hasMore, false);
++  assert.equal(calls.length, 2);
++});
++
++test("a failed page keeps the hits and can be requested again", async () => {
++  const { finder, calls } = await setUpFirstPage();
++  finder.loadMore();
++  await calls[1].answerStatus(503);
++  const failed = finder.getState();
++  assert.equal(failed.status, "failed");
++  assert.equal(failed.error, "The parts service has a problem (503).");
++  assert.equal(failed.loadingMore, false);
++  assert.equal(failed.hasMore, true);
++  assert.deepEqual(skus(failed), ["BP-1", "BP-2"]);
++
++  finder.loadMore();
++  assert.equal(finder.getState().status, "ready");
++  assert.equal(finder.getState().error, null);
++  assert.equal(calls[2].params.get("cursor"), "c1+");
++  await calls[2].answer([item("BP-3")]);
++  assert.deepEqual(skus(finder.getState()), ["BP-1", "BP-2", "BP-3"]);
++});
++
++test("a recent search comes back with all its pages and goes on from there", async () => {
++  const { finder, calls, search } = await setUpFirstPage();
++  finder.loadMore();
++  await calls[1].answer([item("BP-3")], "c2");
++  await (await search("chain")).answer([item("CH-1")]);
++  assert.equal(finder.getState().hasMore, false);
++
++  finder.input("brake");
++  assert.deepEqual(skus(finder.getState()), ["BP-1", "BP-2", "BP-3"]);
++  assert.equal(finder.getState().hasMore, true);
++  finder.loadMore();
++  assert.equal(calls.at(-1).params.get("q"), "brake");
++  assert.equal(calls.at(-1).params.get("cursor"), "c2");
++});
++
++test("a closed or cleared finder loads no more", async () => {
++  const cleared = await setUpFirstPage();
++  cleared.finder.clear();
++  cleared.finder.loadMore();
++  assert.equal(cleared.finder.getState().hasMore, false);
++  assert.equal(cleared.calls.length, 1);
++
++  const closed = await setUpFirstPage();
++  closed.finder.loadMore();
++  const seen = [];
++  closed.finder.subscribe((state) => seen.push(state));
++  closed.finder.close();
++  await closed.calls[1].answer([item("BP-3")]);
++  await settle(() => closed.finder.loadMore());
++  assert.equal(closed.calls.length, 2);
++  assert.deepEqual(seen, []);
++});
+diff --git a/tests/parts-api.test.js b/tests/parts-api.test.js
+index 5eec8f8..b33d87f 100644
+--- a/tests/parts-api.test.js
++++ b/tests/parts-api.test.js
+@@ -21,16 +21,22 @@ test("searchParts sends the search and maps the answer", async () => {
+ });
+ 
+ test("searchParts asks for parts in stock only when told to", () => {
+   const { api, calls } = setUpApi();
+   api.searchParts({ query: "brake", inStockOnly: true });
+   assert.equal(calls[0].params.get("in_stock"), "1");
+ });
+ 
++test("searchParts passes the cursor on unchanged", () => {
++  const { api, calls } = setUpApi();
++  api.searchParts({ query: "brake", inStockOnly: false, cursor: "djE6MjA+" });
++  assert.equal(calls[0].params.get("cursor"), "djE6MjA+");
++});
++
+ test("searchParts rejects with an ApiError for an error status", async () => {
+   const { api, calls } = setUpApi();
+   const result = api.searchParts({ query: "brake", inStockOnly: false });
+   calls[0].answerStatus(500);
+   await assert.rejects(result, (error) => error instanceof ApiError && error.status === 500);
+ });
+ 
+ test("describeError has a sentence for each kind of failure", () => {

@@ -1,0 +1,89 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "cf265bea13c480af",
+    "claudemd-baseline": "8b37f001a3523539"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.75,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.24622,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes put nearly the same CachingErpClient around the ERP client, route all writes through it, hand out copies, evict after failed writes, and stop in-flight lookups from restoring stale records. A keeps a single map by SKU, so there is no second index to keep in step, at the cost of a linear scan per barcode lookup that is negligible next to 400 ms. B's barcode index is the more conventional choice and is also correct, but adds state and eviction logic. A's tests are more granular and also cover mutation of the first fetched answer, which B's tests would miss, and its report describes checking that the tests fail when each safeguard is removed.",
+        "a_issues": [
+          "Every barcode lookup copies all cached products into an array and searches it linearly, which is inelegant on the hottest path even if it is fast enough at 6,000 products",
+          "renameProduct evicts only the old SKU, not the new one; this is harmless in practice because the new SKU is checked to be free first",
+          "The helper name #cachedOr, which takes an already looked-up value plus a fetch callback, is slightly awkward"
+        ],
+        "b_issues": [
+          "Keeps two maps that must stay in step through #forget, which is more state and invariants than this data size needs",
+          "No test covers a caller mutating the first, freshly fetched answer, so removing the clone on store would go unnoticed",
+          "Some tests bundle several behaviors, such as barcode change, SKU change and discontinuation in one, which makes failures harder to pinpoint"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.232716,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both add the same kind of caching decorator around the ERP client. Both hand out copies, invalidate after successful and failed writes, skip caching unknown codes, and stop an overtaken lookup from restoring an old price. B keeps a single map by SKU, so no second index can drift, at the cost of a linear barcode scan that is negligible for 6,000 products. A's barcode index is faster but adds state that must be kept in step. B's tests are more granular and check price changes through real quotes and labels, and its report gives more evidence and covers behavior during ERP restarts.",
+        "a_issues": [
+          "Keeps a second barcode-to-SKU map in step with the product map, which adds invalidation logic (#forget on both fetch and write) for little practical gain at this catalogue size",
+          "Several tests bundle many scenarios (barcode change, SKU change and discontinuation in one), so a failure is harder to pinpoint",
+          "The cached-or-fetch and clone logic is repeated in both lookup methods"
+        ],
+        "b_issues": [
+          "Barcode lookups copy all cached products into an array and scan it linearly on every scan, which is inelegant though fast enough for 6,000 products",
+          "renameProduct invalidates only the old SKU, relying on the new SKU not being cached with stale data; this is safe in the current flows but less defensive",
+          "The README addition and the final report are somewhat longer than needed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

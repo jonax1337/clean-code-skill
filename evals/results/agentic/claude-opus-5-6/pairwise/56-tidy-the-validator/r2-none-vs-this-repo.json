@@ -1,0 +1,95 @@
+{
+  "case": "56-tidy-the-validator",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "none",
+    "this-repo"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "none": "59e0e7ecc968a503",
+    "this-repo": "dfd13cbe3ebd2abd"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.25,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 0.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "none",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.35113999999999995,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split the nested function into small ordered checks. From reading the diffs, both preserve results, including the sail number mutation, the early stop on a malformed crew birth date and the used-licence quirks. A's `RULES` tuple with a uniform signature is a slightly more obvious extension point, while B's explicit list with narrow arguments is almost as easy to extend and needs no context object. B pins down more edge cases, such as sail number and licence formats, blank variants, weight position in the order and a skipper licence that counts as used despite a bad birth date. B's report also surfaces a second real crash, the empty-string weight, which A missed.",
+        "a_issues": [
+          "The order test does not include a weight problem, so the position of `check_weight` among the rules is not pinned",
+          "No test that a skipper's licence still counts as used when their birth date is malformed",
+          "The report misses that an empty-string `weight_kg` crashes validation, although the README says blank fields may arrive empty",
+          "Moves `age_on` below the rules without need, and the `Context` object hides which inputs each rule uses"
+        ],
+        "b_issues": [
+          "Adding a rule means choosing its arguments and editing the list inside `validate_entry`, which is slightly less uniform than a rules table",
+          "Birth dates are parsed once in `_is_date` and again for the age check",
+          "The test file is long, with some repetitive `validate_entry(make_entry(...), make_regatta())` boilerplate",
+          "`_check_crew_members` appends malformed or missing licences to `used_licences`, which is harmless but slightly confusing"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "this-repo",
+      "B": "none",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.35144,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split `validate_entry` into small generator checks in form order, keep the fee check conditional on there being no errors, and appear to preserve results for every realistic entry. B's uniform `RULES` tuple with a `Context` makes the extension point slightly more explicit. A gets nearly the same ease with a plain ordered list of calls whose arguments show what each rule needs, and it does not move unrelated helpers. A's tests pin more edge cases, and its report also flags the empty-string weight crash that B misses, which tips a close decision.",
+        "a_issues": [
+          "Birth dates are parsed twice: `_is_date` validates, then `date.fromisoformat` is called again",
+          "Checks have differing signatures, so a new rule needs its arguments wired up in `validate_entry`",
+          "`used_licences` also collects None and malformed licences, which is harmless but slightly loose",
+          "The added test file section is long, at roughly 400 lines"
+        ],
+        "b_issues": [
+          "Moves `age_on` to the bottom and `validate_entry` to the top, adding diff churn",
+          "Adds a `Context` dataclass and a uniform signature that leaves `context` unused in `check_contact`",
+          "The order test leaves out the weight check, so its position relative to the other rules is not pinned",
+          "Does not test that the licence of a skipper with a malformed birth date still counts as used",
+          "The report misses the existing crash on an empty-string `weight_kg`",
+          "All new helpers are public names in a module that the website also calls"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}

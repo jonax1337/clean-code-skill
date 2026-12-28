@@ -1,0 +1,92 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "bec5b2599e46614c",
+    "release-4.0.0": "f31479dbd8291a96"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 1.0,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.5,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.230168,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes record one step per input line, restore only segments and cursor, and leave airedAt and nextId alone, so the core undo is correct in each. A does this with a very small reducer case and raises the question of aired segments with the developer. B instead builds in an unrequested policy that aired segments survive undo, which needs a merge algorithm in the reducer and extra reply logic, and makes undo only partial in those cases. B's policy is defensible, tested and disclosed, but it differs from how `remove` behaves and adds code to maintain, so I would rather merge A.",
+        "a_issues": [
+          "Undoing an `add` or `opener` after one of its segments has aired drops that segment's title and length from the show file, leaving only the id and air time; the report discloses this",
+          "The `running_order_restored` case always returns a new state object, without the no-change check the README describes for the reducer, though the recorded history makes this harmless in practice"
+        ],
+        "b_issues": [
+          "Adds an unrequested rule that aired segments stay in the running order on undo, which is inconsistent with `remove`",
+          "`withRestoredOrder` adds a non-trivial merge with repeated index lookups and an unchanged check, making the reducer noticeably harder to follow",
+          "Once an aired segment has been kept, each further undo to an order without it repeats the 'what has aired stays' message, even when that step had nothing to do with the segment",
+          "`undo` returns the 'nothing to undo' message directly instead of throwing UserError as other commands do for requests that cannot be done",
+          "The report opens with a leftover progress line about writing up the summary"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "A",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21759599999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes get the hard parts right: one input line is one undo step, `airedAt` and `nextId` are never rolled back, cursor moves are not steps, and the restored order is autosaved. A also adds an unrequested policy that aired segments survive undo, which needs a merge algorithm in the reducer and is inconsistent with `remove`, which can still drop aired segments. B restores exactly what was there before with a very small reducer case, and raises the aired-segment question for the developer to decide. A's safeguard is defensible and well tested, so the preference is slight.",
+        "a_issues": [
+          "Adds an unrequested rule that undo refuses to take out aired segments, so undo does not always take back the last change",
+          "The rule is inconsistent with `remove`, which can still delete an aired segment",
+          "`withRestoredOrder` adds noticeable complexity: a mutable splice, repeated index lookups, neighbour placement and a manual unchanged check",
+          "Once an aired segment has been kept, further undo steps to orders without it repeat the 'what has aired stays' message",
+          "The report opens with a leftover progress line ('I'm writing up the summary now')"
+        ],
+        "b_issues": [
+          "Undoing an `add` or `opener` after a segment has aired removes that segment's title and length from the show file, leaving only its id and air time; this is disclosed and matches `remove`",
+          "The reply gives no warning when an undo takes an aired segment out of the running order",
+          "Each history entry keeps the whole previous AppState although only `segments` and `selectedId` are used"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "B",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

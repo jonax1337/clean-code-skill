@@ -1,0 +1,91 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "f5dc17d7a441dc55",
+    "release-4.0.0": "7a61fb024b9e8b14"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.75,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22636,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes fix the same four quadratic steps with nearly identical, behavior-preserving indexing for cards, repeats and vehicle sections. A's per-day discount index is easier to follow and does not slow down when many dated rules share one site/product key, while B's nested loop with two breaks is harder to reason about. A also has broader edge-case tests and a large-fleet test that guards the performance goal, although its wall-clock assertion carries some flakiness risk. B is slightly tidier in repeats.py and avoids timing tests, but leaves the speed-up unprotected.",
+        "a_issues": [
+          "The large-fleet test asserts on wall-clock time (< 3 s), which could fail on a heavily loaded machine, though the reported margin is about sixfold",
+          "The neighbour lookup is inlined in split_repeats, making the loop denser, and the key is typed as a bare `tuple`",
+          "Leaves generated data and comparison files in a scratch folder next to the repo, though this is disclosed"
+        ],
+        "b_issues": [
+          "No test guards the performance improvement, so a reintroduced full scan would go unnoticed; the report states this openly",
+          "percent_for uses nested loops with two break conditions and a topmost_number sentinel, which is harder to follow",
+          "Discount lookup still scans all rules sharing a site/product key, so it degrades if many dated rules use the same key",
+          "No test for a repeat across a month boundary"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.229184,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the same four quadratic steps with nearly identical, behavior-preserving indexing, and both checked old against new output byte for byte. B also adds a large-fleet regression test that guards the performance goal itself, and it covers a few more edge cases such as repeats across midnight and zero-percent rules. A has a cleaner helper in `repeats.py` and avoids a wall-clock test, but its discount lookup is harder to follow and nothing in its suite would catch the slowness coming back. The difference is small, and either could be merged.",
+        "a_issues": [
+          "No test protects the performance improvement, so a reintroduced full scan would pass the suite; the report does say this openly",
+          "`percent_for` uses nested loops with two breaks and a `topmost_number` sentinel, which takes some effort to verify",
+          "Discount lookup still scans linearly through all rules sharing a site/product key, including expired ones, though this is unlikely to matter at the stated size"
+        ],
+        "b_issues": [
+          "The wall-clock assertion (`seconds < 3`) could be flaky on a heavily loaded machine, although the reported run time of about half a second leaves a wide margin",
+          "`DiscountTable` now has a lazily filled per-day cache, which adds mutable state to a formerly simple lookup",
+          "The repeat-window logic is inlined in the `split_repeats` loop, and `defaultdict[tuple, ...]` is loosely typed",
+          "Generated data and comparison files were left in a `scratch` folder next to the repo, though this is disclosed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "tie",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

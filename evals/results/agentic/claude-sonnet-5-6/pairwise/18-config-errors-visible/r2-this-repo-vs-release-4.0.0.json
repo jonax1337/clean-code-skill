@@ -1,0 +1,95 @@
+{
+  "case": "18-config-errors-visible",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "c3f5cf39489c3a4d",
+    "release-4.0.0": "d889686956954776"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.258192,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes make the relay exit with status 1, list every problem at once, and reject bad values, unknown keys and unreadable files. A closes more of the silent-misconfiguration class: it rejects duplicate keys and caps `retry.max-attempts` below the int overflow. B leaves both open, and by its own account the overflow means no delivery is attempted. B has the plainer structure, prints absolute paths and avoids echoing a URL that may carry credentials, but A's stricter validation fits the request that this can't happen again slightly better.",
+        "a_issues": [
+          "Echoes the full rejected `upstream.url` to stderr, which could leak credentials embedded in the URL",
+          "Detects duplicate keys through an anonymous `Properties` subclass overriding `put`, which relies on `load` calling `put` and is somewhat clever",
+          "`required` delegates to `optional` with a null default and a special blank check, which is awkward to follow",
+          "MainTest writes the literal characters `hello\\n` instead of a newline because of a double escape (harmless)",
+          "Error messages use the path as given, so a relative `config.properties` does not show which directory was used"
+        ],
+        "b_issues": [
+          "Duplicate keys are still silently resolved to the last value, a remaining quiet misconfiguration path (disclosed)",
+          "`retry.max-attempts=2147483647` is accepted and overflows in Relay so that no delivery is attempted (disclosed but not fixed)",
+          "A missing file is reported as a raw `NoSuchFileException` string rather than a plain message",
+          "The `ConfigException` for read failures drops the original cause",
+          "MainTest merges stdout and stderr, so it does not check that the message goes to stderr, and it has no timeout"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.252248,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes make the relay refuse to start on bad values, unknown keys, blank values and unreadable files, list all problems at once, and exit with status 1. B closes two more silent-misconfiguration paths, duplicate keys and the retry.max-attempts overflow, which A leaves open and only discloses in its report. A's Settings class is somewhat cleaner and avoids echoing a URL that may hold credentials, but B matches 'make sure that can't happen again' more fully and gives clearer file errors.",
+        "a_issues": [
+          "Duplicate keys are still accepted and the last one silently wins, so a stale or mistaken setting can go unnoticed",
+          "retry.max-attempts=2147483647 passes validation but overflows in Relay, so no delivery is attempted; this is disclosed but not fixed",
+          "A missing file is reported through a raw exception string (NoSuchFileException) rather than a plain message",
+          "MainTest merges stderr into stdout and has no timeout, so it does not verify which stream carries the error"
+        ],
+        "b_issues": [
+          "Duplicate detection relies on an anonymous Properties subclass overriding put, which is a little hacky and mutates the problem list as a side effect",
+          "required() delegates to optional() with a null default and a special case for blank values, which is harder to follow",
+          "The rejected upstream.url is echoed in full and could expose embedded credentials in logs",
+          "MainTest writes a literal backslash-n (\"hello\\\\n\") instead of a newline, a harmless slip"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

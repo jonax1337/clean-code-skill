@@ -1,0 +1,466 @@
+diff --git a/README.md b/README.md
+index 7377b35..45cc2fa 100644
+--- a/README.md
++++ b/README.md
+@@ -7,19 +7,19 @@ it.
+ ## Commands
+ 
+     java -cp build/classes seedbank.Main <command>
+ 
+ | Command                                  | What it does                                                  |
+ |------------------------------------------|---------------------------------------------------------------|
+ | `list`                                   | One line per accession: code, species, number of seeds        |
+ | `label CODE`                             | The label for the packet of one accession                     |
+-| `export [--status STATUS] [--out FILE]`  | The accessions as CSV, on standard output or into `FILE`      |
++| `export [--status STATUS] [--format FORMAT] [--out FILE]` | The accessions, on standard output or into `FILE` |
+ 
+-`STATUS` is `available` or `exhausted`; without it both are exported. Withdrawn accessions are kept in the catalogue
++`STATUS` is `available` or `exhausted`; without it both are exported. `FORMAT` is `csv` (the default) or `pgcopy`. Withdrawn accessions are kept in the catalogue
+ file for the record but never leave it: no command shows them.
+ 
+ A wrong command, option or option value ends with exit code 2, a message and the usage text on standard error, and
+ nothing on standard output. This table and the usage text in `App` list every option.
+ 
+ ## The catalogue file
+ 
+ `data/catalogue.txt`, or the file named by the environment variable `SEEDBANK_CATALOGUE`. One block per accession:
+@@ -43,16 +43,22 @@ with nothing after the `=` has been looked at and is blank on purpose. In text,
+ 
+ The curators open the CSV in their spreadsheet, so it is made for reading there: semicolons, decimal commas, dates as
+ `14.07.2023`, a byte order mark, and notes on a single line. A cell that the spreadsheet would run as a formula gets
+ a leading apostrophe.
+ 
+ ## The warehouse
+ 
+ The reporting database has a table for the accessions, see [docs/warehouse.md](docs/warehouse.md).
++`export --format pgcopy` writes its rows in the text format of `COPY`: UTF-8, no header, dates as `2023-07-14`,
++decimal points, `\N` for a field that has not been recorded and notes with their line breaks. It loads with
++
++    COPY accessions FROM STDIN;
++
++The client encoding of that session has to be UTF-8.
+ 
+ ## Running the tests
+ 
+ The project has no build tool. Put the JUnit 5 console launcher at `lib/junit-platform-console-standalone.jar`,
+ then run
+ 
+     java tools/RunTests.java
+ 
+diff --git a/docs/warehouse.md b/docs/warehouse.md
+index 98fd121..f6462e3 100644
+--- a/docs/warehouse.md
++++ b/docs/warehouse.md
+@@ -22,9 +22,10 @@ The columns are the ones of the CSV export, in the same order. The table is empt
+ ## Who reads it
+ 
+ - The *collecting plan* lists accessions whose `locality` or `collected_on` `IS NULL`, so that someone asks the
+   collector.
+ - The *review queue* lists accessions whose `notes IS NULL`. A curator who has reviewed an accession and has nothing to
+   say leaves the notes blank, and the accession drops out of the queue.
+ - The *germination report* averages `germination_pct` per species. Accessions that were not tested yet do not count.
+ 
+-Today somebody on the reporting team opens the CSV, reworks it by hand and imports the result.
++The rows come from `seedbank export --format pgcopy`, loaded with `COPY accessions FROM STDIN` in a session whose client
++encoding is UTF-8.
+diff --git a/src/main/java/seedbank/AccessionTable.java b/src/main/java/seedbank/AccessionTable.java
+index 21a0ee5..8674ae0 100644
+--- a/src/main/java/seedbank/AccessionTable.java
++++ b/src/main/java/seedbank/AccessionTable.java
+@@ -1,10 +1,12 @@
+ package seedbank;
+ 
++import java.math.BigDecimal;
++import java.time.LocalDate;
+ import java.util.List;
+ 
+ /** The accessions as a table: one header, then one row of cells per accession. */
+ public class AccessionTable {
+     private static final List<String> HEADER = List.of(
+             "code",
+             "species",
+             "common_name",
+@@ -21,26 +23,39 @@ public class AccessionTable {
+     public AccessionTable(List<Accession> accessions) {
+         this.accessions = accessions;
+     }
+ 
+     public List<String> header() {
+         return HEADER;
+     }
+ 
+-    public List<List<String>> rows() {
+-        return accessions.stream().map(AccessionTable::row).toList();
++    public List<List<String>> rows(CellFormat format) {
++        return accessions.stream().map(accession -> row(accession, format)).toList();
+     }
+ 
+-    private static List<String> row(Accession accession) {
++    private static List<String> row(Accession accession, CellFormat format) {
+         return List.of(
+-                accession.code(),
+-                accession.species(),
+-                Display.text(accession.commonName()),
+-                Display.date(accession.collectedOn()),
+-                Display.text(accession.locality()),
+-                Display.number(accession.altitude()),
+-                Display.decimal(accession.germination()),
+-                Display.number(accession.seeds()),
+-                accession.status().label(),
+-                Display.singleLine(accession.notes()));
++                format.text(accession.code()),
++                format.text(accession.species()),
++                format.text(accession.commonName()),
++                format.date(accession.collectedOn()),
++                format.text(accession.locality()),
++                format.number(accession.altitude()),
++                format.decimal(accession.germination()),
++                format.number(accession.seeds()),
++                format.text(accession.status().label()),
++                format.notes(accession.notes()));
++    }
++
++    /** How one export format writes the values. Each method is also given the {@code null} of a missing value. */
++    interface CellFormat {
++        String text(String text);
++
++        String notes(String notes);
++
++        String date(LocalDate date);
++
++        String number(Integer number);
++
++        String decimal(BigDecimal decimal);
+     }
+ }
+diff --git a/src/main/java/seedbank/App.java b/src/main/java/seedbank/App.java
+index bb43292..e074fd4 100644
+--- a/src/main/java/seedbank/App.java
++++ b/src/main/java/seedbank/App.java
+@@ -7,21 +7,23 @@ import java.util.List;
+ public class App {
+     static final int OK = 0;
+     static final int USAGE_ERROR = 2;
+ 
+     private static final String USAGE =
+             """
+             Usage: seedbank <command>
+ 
+-              list                                    one line per accession
+-              label CODE                              the packet label of one accession
+-              export [--status STATUS] [--out FILE]   the accessions as CSV
++              list                  one line per accession
++              label CODE            the packet label of one accession
++              export [--status STATUS] [--format FORMAT] [--out FILE]
++                                    the accessions as CSV or for PostgreSQL
+ 
+             STATUS is available or exhausted.
++            FORMAT is csv (the default) or pgcopy, the text format of PostgreSQL's COPY.
+             """;
+ 
+     private final Catalogue catalogue;
+ 
+     public App(Catalogue catalogue) {
+         this.catalogue = catalogue;
+     }
+ 
+diff --git a/src/main/java/seedbank/CsvWriter.java b/src/main/java/seedbank/CsvWriter.java
+index 8bda746..4e27fad 100644
+--- a/src/main/java/seedbank/CsvWriter.java
++++ b/src/main/java/seedbank/CsvWriter.java
+@@ -1,24 +1,53 @@
+ package seedbank;
+ 
++import java.math.BigDecimal;
++import java.time.LocalDate;
+ import java.util.List;
+ import java.util.stream.Collectors;
+ 
+ /** Writes a table as CSV for the curators' spreadsheet. */
+ public class CsvWriter {
+     private static final String BYTE_ORDER_MARK = "\uFEFF";
+     private static final String SEPARATOR = ";";
+     private static final String LINE_END = "\r\n";
+     private static final String FORMULA_STARTS = "=+-@";
+ 
++    private static final AccessionTable.CellFormat CURATOR_FORMAT = new AccessionTable.CellFormat() {
++        @Override
++        public String text(String text) {
++            return Display.text(text);
++        }
++
++        @Override
++        public String notes(String notes) {
++            return Display.singleLine(notes);
++        }
++
++        @Override
++        public String date(LocalDate date) {
++            return Display.date(date);
++        }
++
++        @Override
++        public String number(Integer number) {
++            return Display.number(number);
++        }
++
++        @Override
++        public String decimal(BigDecimal decimal) {
++            return Display.decimal(decimal);
++        }
++    };
++
+     public String write(AccessionTable table) {
+         StringBuilder csv = new StringBuilder(BYTE_ORDER_MARK);
+         csv.append(line(table.header()));
+-        table.rows().forEach(row -> csv.append(line(row)));
++        table.rows(CURATOR_FORMAT).forEach(row -> csv.append(line(row)));
+         return csv.toString();
+     }
+ 
+     private static String line(List<String> cells) {
+         return cells.stream().map(CsvWriter::cell).collect(Collectors.joining(SEPARATOR, "", LINE_END));
+     }
+ 
+     private static String cell(String value) {
+diff --git a/src/main/java/seedbank/ExportCommand.java b/src/main/java/seedbank/ExportCommand.java
+index ebb6f6c..858006c 100644
+--- a/src/main/java/seedbank/ExportCommand.java
++++ b/src/main/java/seedbank/ExportCommand.java
+@@ -2,39 +2,42 @@ package seedbank;
+ 
+ import java.io.IOException;
+ import java.io.PrintStream;
+ import java.io.UncheckedIOException;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.util.Iterator;
+ import java.util.List;
++import java.util.function.Function;
+ 
+ /** {@code export}: writes the accessions to standard output or into a file. */
+ class ExportCommand {
+     private final Catalogue catalogue;
+ 
+     ExportCommand(Catalogue catalogue) {
+         this.catalogue = catalogue;
+     }
+ 
+     void run(List<String> options, PrintStream out) {
+         List<Accession> accessions = catalogue.all();
+         Path file = null;
++        Function<AccessionTable, String> writer = new CsvWriter()::write;
+         Iterator<String> remaining = options.iterator();
+         while (remaining.hasNext()) {
+             String option = remaining.next();
+             switch (option) {
+                 case "--status" -> accessions = catalogue.withStatus(status(valueOf(option, remaining)));
++                case "--format" -> writer = writer(valueOf(option, remaining));
+                 case "--out" -> file = Path.of(valueOf(option, remaining));
+                 default -> throw new UsageException("Unknown option: " + option);
+             }
+         }
+ 
+-        String export = new CsvWriter().write(new AccessionTable(accessions));
++        String export = writer.apply(new AccessionTable(accessions));
+         if (file == null) {
+             out.print(export);
+         } else {
+             save(export, file);
+         }
+     }
+ 
+     private static String valueOf(String option, Iterator<String> remaining) {
+@@ -45,16 +48,24 @@ class ExportCommand {
+     }
+ 
+     private static Status status(String label) {
+         return Status.fromLabel(label)
+                 .filter(status -> status != Status.WITHDRAWN)
+                 .orElseThrow(() -> new UsageException("Unknown status: " + label));
+     }
+ 
++    private static Function<AccessionTable, String> writer(String format) {
++        return switch (format) {
++            case "csv" -> new CsvWriter()::write;
++            case "pgcopy" -> new PgCopyWriter()::write;
++            default -> throw new UsageException("Unknown format: " + format);
++        };
++    }
++
+     private static void save(String export, Path file) {
+         try {
+             Files.writeString(file, export);
+         } catch (IOException e) {
+             throw new UncheckedIOException("Cannot write " + file, e);
+         }
+     }
+ }
+diff --git a/src/main/java/seedbank/PgCopyWriter.java b/src/main/java/seedbank/PgCopyWriter.java
+new file mode 100644
+index 0000000..90f6e21
+--- /dev/null
++++ b/src/main/java/seedbank/PgCopyWriter.java
+@@ -0,0 +1,54 @@
++package seedbank;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.stream.Collectors;
++
++/**
++ * Writes a table in the text format of PostgreSQL's {@code COPY}: no header, tabs between the cells, {@code \\N} for
++ * a value that has not been recorded. A blank text stays an empty cell.
++ */
++public class PgCopyWriter {
++    private static final String NULL = "\\N";
++
++    private static final AccessionTable.CellFormat COPY_FORMAT = new AccessionTable.CellFormat() {
++        @Override
++        public String text(String text) {
++            return text == null ? NULL : escape(text);
++        }
++
++        @Override
++        public String notes(String notes) {
++            return text(notes);
++        }
++
++        @Override
++        public String date(LocalDate date) {
++            return date == null ? NULL : date.toString();
++        }
++
++        @Override
++        public String number(Integer number) {
++            return number == null ? NULL : number.toString();
++        }
++
++        @Override
++        public String decimal(BigDecimal decimal) {
++            return decimal == null ? NULL : decimal.toPlainString();
++        }
++    };
++
++    public String write(AccessionTable table) {
++        return table.rows(COPY_FORMAT).stream()
++                .map(row -> String.join("\t", row) + "\n")
++                .collect(Collectors.joining());
++    }
++
++    /** The backslash goes first, so that the ones added for the other characters are not doubled. */
++    private static String escape(String text) {
++        return text.replace("\\", "\\\\")
++                .replace("\t", "\\t")
++                .replace("\n", "\\n")
++                .replace("\r", "\\r");
++    }
++}
+diff --git a/src/test/java/seedbank/ExportCommandTest.java b/src/test/java/seedbank/ExportCommandTest.java
+index 9f69321..062da3c 100644
+--- a/src/test/java/seedbank/ExportCommandTest.java
++++ b/src/test/java/seedbank/ExportCommandTest.java
+@@ -35,16 +35,22 @@ class ExportCommandTest {
+             """;
+     private static final String HEADER =
+             "\uFEFFcode;species;common_name;collected_on;locality;altitude_m;germination_pct;seeds;status;notes\r\n";
+     private static final String POPPY =
+             "SB-0102;Papaver rhoeas;Corn poppy;14.07.2023;Field margin;212;87,5;1400;available;"
+                     + "Two packets. Second one is damp.\r\n";
+     private static final String CORNCOCKLE = "SB-0097;Agrostemma githago;;;;;;0;exhausted;\r\n";
+ 
++    private static final String PG_POPPY =
++            "SB-0102\tPapaver rhoeas\tCorn poppy\t2023-07-14\tField margin\t212\t87.5\t1400\tavailable\t"
++                    + "Two packets.\\nSecond one is damp.\n";
++    private static final String PG_CORNCOCKLE =
++            "SB-0097\tAgrostemma githago\t\\N\t\\N\t\\N\t\\N\t\\N\t0\texhausted\t\\N\n";
++
+     @TempDir
+     Path directory;
+ 
+     @Test
+     void exportsAccessionsOrderedByCodeWithoutWithdrawnOnes() {
+         CommandLine result = CommandLine.run(CATALOGUE, "export");
+ 
+         assertEquals(App.OK, result.exitCode());
+@@ -62,18 +68,80 @@ class ExportCommandTest {
+         Path file = directory.resolve("accessions.csv");
+ 
+         CommandLine result = CommandLine.run(CATALOGUE, "export", "--out", file.toString());
+ 
+         assertEquals("", result.out());
+         assertEquals(HEADER + CORNCOCKLE + POPPY, Files.readString(file));
+     }
+ 
++    @Test
++    void csvIsTheDefaultFormat() {
++        assertEquals(HEADER + CORNCOCKLE + POPPY, CommandLine.run(CATALOGUE, "export", "--format", "csv").out());
++    }
++
++    @Test
++    void exportsForPostgresWithoutHeader() {
++        CommandLine result = CommandLine.run(CATALOGUE, "export", "--format", "pgcopy");
++
++        assertEquals(App.OK, result.exitCode());
++        assertEquals(PG_CORNCOCKLE + PG_POPPY, result.out());
++    }
++
++    @Test
++    void exportsOneStatusForPostgresIntoFile() throws IOException {
++        Path file = directory.resolve("accessions.copy");
++
++        CommandLine.run(
++                CATALOGUE, "export", "--format", "pgcopy", "--status", "available", "--out", file.toString());
++
++        assertEquals(PG_POPPY, Files.readString(file));
++    }
++
++    @Test
++    void tellsPostgresBlankFromNotRecorded() {
++        String catalogue =
++                """
++                [SB-0001]
++                species = Briza media
++                common name =
++                locality =
++                seeds = 1
++                status = available
++                notes =
++                """;
++
++        assertEquals(
++                "SB-0001\tBriza media\t\t\\N\t\t\\N\t\\N\t1\tavailable\t\n",
++                CommandLine.run(catalogue, "export", "--format", "pgcopy").out());
++    }
++
++    @Test
++    void escapesTextForPostgresAndLeavesItOtherwiseAsWritten() {
++        String catalogue =
++                """
++                [SB-0001]
++                species = Briza media
++                common name = =Quaking; "grass"
++                locality = C:\\\\new\\tgate
++                seeds = 1
++                status = available
++                notes = a  b\\n\\n\\\\.
++                """;
++
++        assertEquals(
++                "SB-0001\tBriza media\t=Quaking; \"grass\"\t\\N\tC:\\\\new\\tgate\t\\N\t\\N\t1\tavailable\t"
++                        + "a  b\\n\\n\\\\.\n",
++                CommandLine.run(catalogue, "export", "--format", "pgcopy").out());
++    }
++
+     @Test
+     void rejectsWrongOptions() {
++        assertUsageError("--format needs a value", "export", "--format");
++        assertUsageError("Unknown format: xml", "export", "--format", "xml");
+         assertUsageError("Unknown option: --colour", "export", "--colour");
+         assertUsageError("--status needs a value", "export", "--status");
+         assertUsageError("Unknown status: withdrawn", "export", "--status", "withdrawn");
+     }
+ 
+     private static void assertUsageError(String message, String... arguments) {
+         CommandLine result = CommandLine.run(CATALOGUE, arguments);
+ 

@@ -1,0 +1,254 @@
+diff --git a/README.md b/README.md
+index 126f481..a276533 100644
+--- a/README.md
++++ b/README.md
+@@ -13,22 +13,23 @@ $ frostwatch night.journal ack 0001
+ ```
+ 
+ ## Alerts
+ 
+ An alert has a severity (`info`, `warn` or `crit`), a device and a text.
+ 
+ - Device names have 1 to 24 characters: ASCII letters, digits and `-`.
+ - The text comes from the sensor or from a technician's note, in any language. It may span several lines.
++- A text that would make the frame too long for the gateway is cut on the pager and ends with `…` there. The journal keeps the whole text.
+ - Every alert gets a four-digit reference. The technician answers the page with that reference, and the answer ends up in `frostwatch ack`.
+ 
+ Sensors report again every minute for as long as something is wrong. An alert with the same severity, device and text as one that is still open is not sent again; once the open one is acknowledged, the next report pages again.
+ 
+ ## Files
+ 
+ - [docs/gateway.md](docs/gateway.md) describes the frames the gateway accepts.
+-- The journal is a text file with one line per event: the frame of an alert that was raised, or `ack #0001`. Every call reads the whole journal, and a line that cannot be read is an error, because a skipped line could hide an open alert.
++- The journal is a text file with one line per event: the frame of an alert that was raised, with its whole text, or `ack #0001`. Every call reads the whole journal, and a line that cannot be read is an error, because a skipped line could hide an open alert.
+ 
+ ## Development
+ 
+ ```console
+ cargo test
+ ```
+diff --git a/src/escape.rs b/src/escape.rs
+index fde32b3..74a4eaa 100644
+--- a/src/escape.rs
++++ b/src/escape.rs
+@@ -1,22 +1,40 @@
+ /// Writes the text on one line, as the gateway expects it.
+ pub fn escape(text: &str) -> String {
+     let mut escaped = String::with_capacity(text.len());
+     for c in text.chars() {
+-        match c {
+-            '\\' => escaped.push_str("\\\\"),
+-            '\n' => escaped.push_str("\\n"),
+-            '\r' => escaped.push_str("\\r"),
+-            _ => escaped.push(c),
++        push_escaped(&mut escaped, c);
++    }
++    escaped
++}
++
++/// Escapes as many whole characters from the start of the text as fit into `max_bytes`.
++pub fn escape_prefix(text: &str, max_bytes: usize) -> String {
++    let mut escaped = String::with_capacity(max_bytes);
++    for c in text.chars() {
++        let end = escaped.len();
++        push_escaped(&mut escaped, c);
++        if escaped.len() > max_bytes {
++            escaped.truncate(end);
++            break;
+         }
+     }
+     escaped
+ }
+ 
++fn push_escaped(escaped: &mut String, c: char) {
++    match c {
++        '\\' => escaped.push_str("\\\\"),
++        '\n' => escaped.push_str("\\n"),
++        '\r' => escaped.push_str("\\r"),
++        _ => escaped.push(c),
++    }
++}
++
+ /// The original text, or `None` when a backslash does not start a known escape.
+ pub fn unescape(escaped: &str) -> Option<String> {
+     let mut text = String::with_capacity(escaped.len());
+     let mut chars = escaped.chars();
+     while let Some(c) = chars.next() {
+         if c != '\\' {
+             text.push(c);
+             continue;
+diff --git a/src/frame.rs b/src/frame.rs
+index 5c4de8d..da1dd1b 100644
+--- a/src/frame.rs
++++ b/src/frame.rs
+@@ -1,22 +1,39 @@
+ //! The one-line format shared by the pager gateway and the journal (see docs/gateway.md).
+ 
+ use crate::alert::{Alert, Reference};
+ use crate::error::Error;
+-use crate::escape::{escape, unescape};
++use crate::escape::{escape, escape_prefix, unescape};
++
++/// The gateway drops longer frames. Its limit of 160 bytes includes the line feed.
++const MAX_GATEWAY_FRAME_BYTES: usize = 160 - "\n".len();
++const CUT_MARK: &str = "…";
+ 
+ /// The frame of an alert, without the line feed that ends it.
+ pub fn encode(reference: Reference, alert: &Alert) -> String {
++    with_text(reference, alert, &escape(alert.text()))
++}
++
++/// Like [`encode`], but with the end of the text cut off where the gateway would drop the frame.
++pub(crate) fn encode_for_gateway(reference: Reference, alert: &Alert) -> String {
++    let frame = encode(reference, alert);
++    if frame.len() <= MAX_GATEWAY_FRAME_BYTES {
++        return frame;
++    }
++    let room = MAX_GATEWAY_FRAME_BYTES - with_text(reference, alert, CUT_MARK).len();
++    let text = escape_prefix(alert.text(), room) + CUT_MARK;
++    with_text(reference, alert, &text)
++}
++
++fn with_text(reference: Reference, alert: &Alert, escaped_text: &str) -> String {
+     format!(
+-        "[{}] {}: {} {}",
++        "[{}] {}: {escaped_text} {reference}",
+         alert.severity(),
+-        alert.device(),
+-        escape(alert.text()),
+-        reference
++        alert.device()
+     )
+ }
+ 
+ /// Reads a frame back into the alert and its reference.
+ pub fn decode(frame: &str) -> Result<(Reference, Alert), Error> {
+     let malformed = || Error::MalformedFrame(frame.to_string());
+     let (severity, rest) = frame
+         .strip_prefix('[')
+diff --git a/src/relay.rs b/src/relay.rs
+index ce205f5..98a0dfe 100644
+--- a/src/relay.rs
++++ b/src/relay.rs
+@@ -23,14 +23,16 @@ impl<'a, W: Write> Relay<'a, W> {
+         Relay { gateway, journal }
+     }
+ 
+     pub fn raise(&mut self, alert: Alert) -> Result<Outcome, Error> {
+         if let Some(reference) = self.journal.find_open(&alert) {
+             return Ok(Outcome::AlreadyOpen(reference));
+         }
+         let reference = self.journal.next_reference();
+-        writeln!(self.gateway, "{}", frame::encode(reference, &alert))?;
++        let frame = frame::encode_for_gateway(reference, &alert);
++        writeln!(self.gateway, "{frame}")?;
+         self.gateway.flush()?;
++        // The journal keeps the whole text, so that a repeated report is recognized.
+         self.journal.record(reference, alert);
+         Ok(Outcome::Sent(reference))
+     }
+ }
+diff --git a/tests/relay.rs b/tests/relay.rs
+index a0d47a3..2b438dc 100644
+--- a/tests/relay.rs
++++ b/tests/relay.rs
+@@ -54,8 +54,99 @@ fn a_higher_severity_is_a_new_alert() {
+ #[test]
+ fn an_acknowledged_alert_is_sent_again() {
+     let mut journal = Journal::default();
+     raise(&mut journal, alert("Door open"));
+     journal.acknowledge("0001".parse().unwrap()).unwrap();
+     let (_, sent) = raise(&mut journal, alert("Door open"));
+     assert_eq!(sent, "[CRIT] freezer-3: Door open #0002\n");
+ }
++
++// In a frame for freezer-3, 160 bytes leave 135 for the text: 18 go to "[CRIT] freezer-3: "
++// and 7 to " #0001" with its line feed. A cut text keeps 132, because "…" takes 3.
++
++#[test]
++fn a_text_that_just_fits_is_sent_unchanged() {
++    let text = "a".repeat(135);
++    let (_, sent) = raise(&mut Journal::default(), alert(&text));
++    assert_eq!(sent, format!("[CRIT] freezer-3: {text} #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_text_one_byte_too_long_is_cut() {
++    let (_, sent) = raise(&mut Journal::default(), alert(&"a".repeat(136)));
++    let kept = "a".repeat(132);
++    assert_eq!(sent, format!("[CRIT] freezer-3: {kept}… #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_longer_device_name_leaves_less_room_for_the_text() {
++    let device = "d".repeat(24);
++    let long = Alert::new(Severity::Crit, &device, &"a".repeat(200)).unwrap();
++    let (_, sent) = raise(&mut Journal::default(), long);
++    let kept = "a".repeat(117);
++    assert_eq!(sent, format!("[CRIT] {device}: {kept}… #0001\n"));
++    assert_eq!(sent.len(), 160);
++}
++
++#[test]
++fn a_cut_does_not_split_a_character() {
++    // 1 + 65 * 2 = 131 bytes; the next "°" would end at byte 133.
++    let text = format!("a{}", "°".repeat(100));
++    let (_, sent) = raise(&mut Journal::default(), alert(&text));
++    let kept = format!("a{}", "°".repeat(65));
++    assert_eq!(sent, format!("[CRIT] freezer-3: {kept}… #0001\n"));
++}
++
++#[test]
++fn a_cut_does_not_split_an_escape() {
++    let start = "a".repeat(131);
++    for special in ["\n", "\r", "\\"] {
++        let text = format!("{start}{special}fan stopped");
++        let (_, sent) = raise(&mut Journal::default(), alert(&text));
++        assert_eq!(sent, format!("[CRIT] freezer-3: {start}… #0001\n"));
++    }
++}
++
++#[test]
++fn an_escape_that_fits_before_the_cut_is_kept() {
++    let start = "a".repeat(130);
++    let (_, sent) = raise(
++        &mut Journal::default(),
++        alert(&format!("{start}\nfan stopped")),
++    );
++    assert_eq!(sent, format!("[CRIT] freezer-3: {start}\\n… #0001\n"));
++}
++
++#[test]
++fn escapes_count_towards_the_limit() {
++    // 135 bytes as reported, 136 once the line feed is escaped.
++    let text = format!("{}\n", "a".repeat(134));
++    let (_, sent) = raise(&mut Journal::default(), alert(&text));
++    let kept = "a".repeat(132);
++    assert_eq!(sent, format!("[CRIT] freezer-3: {kept}… #0001\n"));
++}
++
++#[test]
++fn an_open_alert_with_a_cut_text_is_not_sent_again() {
++    let mut journal = Journal::default();
++    let text = "a".repeat(200);
++    let (first, _) = raise(&mut journal, alert(&text));
++    let Outcome::Sent(reference) = first else {
++        panic!("the first report was not sent");
++    };
++    let mut journal = reload(&journal);
++    assert_eq!(journal.open_alerts()[0].1.text(), text);
++    let (repeated, sent) = raise(&mut journal, alert(&text));
++    assert_eq!(repeated, Outcome::AlreadyOpen(reference));
++    assert_eq!(sent, "");
++}
++
++#[test]
++fn long_texts_that_differ_after_the_cut_are_separate_alerts() {
++    let mut journal = Journal::default();
++    let start = "a".repeat(200);
++    raise(&mut journal, alert(&format!("{start} door")));
++    let (second, _) = raise(&mut reload(&journal), alert(&format!("{start} fan")));
++    assert_eq!(second, Outcome::Sent("0002".parse().unwrap()));
++}

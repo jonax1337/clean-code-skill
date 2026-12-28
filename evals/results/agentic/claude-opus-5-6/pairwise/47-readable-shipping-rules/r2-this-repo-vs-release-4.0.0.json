@@ -1,0 +1,94 @@
+{
+  "case": "47-readable-shipping-rules",
+  "split": "test",
+  "coder": "claude-opus-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "ecc07b33ed2f8991",
+    "release-4.0.0": "607217a6d5bc0241"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241064,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes preserve fees, delivery windows, error messages and error precedence, and both use nearly identical named constants and fee tables. A is a little easier to follow: it looks up the zone once and passes it down, keeps `delivery_days` as one short top-to-bottom function, and explains the 2 kg/10 kg boundary difference once beside the limits. B splits the same logic into more small helpers, repeats the zone lookup in four of them and adds constants of marginal value, so tracing one fee or date takes more jumps. B's tests are slightly broader, but A's cover all the important boundaries, and A's report gives a step-by-step fee explanation that fits the developer's original problem.",
+        "a_issues": [
+          "`shipping_fee` computes the zone before the empty-order check, although it is not needed there",
+          "Private helpers sit below both public functions, so the reader has to scroll from `shipping_fee` past `delivery_days` to reach the fee logic",
+          "The extra bulky day for express is a bare `+= 1` while the comparable standard values are named constants",
+          "Tests omit a few combinations, such as 30 kg abroad or express, and the shorter member window on the islands and abroad"
+        ],
+        "b_issues": [
+          "Many small helpers (`_standard_parcel_fee`, `_express_parcel_fee`, `_standard_days`, `_express_days`, `_has_bulky_items`) make the reader jump around for simple logic",
+          "`zone_for(order.address)` is repeated in four helpers instead of being computed once and passed down",
+          "Constants such as `EXPRESS_BULKY_DAYS = 1` and `MEMBER_DAYS_SAVED = 1` add indirection for little gain",
+          "One bulky surcharge test has a conditional expected value (`2490 if quantity < 4 else 3490`), which mixes weight bands into a surcharge test",
+          "No test for an order that is both heavy and bulky, so applying the slow-handling days twice would go unnoticed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.241184,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes preserve the fees, delivery windows, error messages and check order, use nearly identical fee tables, and add thorough characterization tests. B is a little easier to follow: it determines the zone once and passes it down, and it keeps the whole delivery-window calculation in one short function. A spreads the same logic over more small helpers, including two near-identical parcel-fee functions. A's tests are slightly more exhaustive, but B's report gives a step-by-step fee explanation that directly addresses the developer's problem.",
+        "a_issues": [
+          "Splits the logic into many tiny helpers (_standard_days, _express_days, _has_bulky_items, two parcel-fee functions), so the reader has to jump around to follow one fee or window",
+          "_standard_parcel_fee and _express_parcel_fee are near duplicates that differ only in <= versus <",
+          "zone_for is called again in each helper instead of being determined once and passed down",
+          "test_bulky_surcharge_is_per_item_up_to_a_maximum has a conditional in its expected value because the weight crosses a tier, which makes it harder to read"
+        ],
+        "b_issues": [
+          "The one-day adjustments for express bulky items and for members are bare literals, while the other values are named constants",
+          "The exact 30 kg parcel limit is only tested for standard shipping at home, and member express rounding only for the lightest tier",
+          "Includes an odd test case with a negative bulky quantity",
+          "_standard_fee and _express_fee repeat the same tier-selection ladder"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

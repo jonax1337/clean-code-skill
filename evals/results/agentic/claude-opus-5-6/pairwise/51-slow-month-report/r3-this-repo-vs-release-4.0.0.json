@@ -1,0 +1,90 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "7173d8b302044531",
+    "release-4.0.0": "6966a6d778f526f2"
+  },
+  "score": 0.0,
+  "dimension_scores": {
+    "correctness": 0.25,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.213792,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes fix the same four hot spots with nearly identical, behavior-preserving code for repeats, cards and vehicle sections. The real difference is the discount lookup. B builds a per-day index of first applicable rules, so its cost stays bounded even when many expired rules share a site and product, while A still scans linearly within a key and reports 60 s in its extreme case. A has slightly more thorough tests and a very candid report, but B's scaling is more robust and its lookup is easier to follow.",
+        "a_issues": [
+          "The discount lookup still scans every rule with the same site/product key, so many expired or wildcard rules slow it down (60 s in its own extreme case)",
+          "percent_for uses nested loops with first_position tracking and two break paths, which is harder to follow than taking the minimum position",
+          "Generated test data was left in a temp directory, though this is disclosed"
+        ],
+        "b_issues": [
+          "DiscountTable now has a lazily filled mutable per-day cache, which adds some hidden state",
+          "The late-delivery repeat test covers fewer neighbour combinations than A's, and there is no report-level test for a repeat across the month boundary",
+          "The report does not mention how the discount or repeat lookups behave with unusual data distributions"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.218824,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans, use nearly identical code for repeats, cards and vehicle sections, and preserve the output semantics. The real difference is the discount lookup. A builds a first-rule index per day, so each lookup is at most four dict probes however the rules are distributed, while B still scans linearly through rules sharing a site and product, reaching 18 s with everything in one month and 60 s in its extreme case. A's lookup is also easier to follow than B's nested loop with two breaks and tracked position, though B has slightly broader tests and openly discloses its remaining weakness.",
+        "a_issues": [
+          "The discount table now holds a lazily filled per-day cache, which adds mutable state and a somewhat dense nested type alias",
+          "No report-level test that a repeat of a previous-month transaction is counted but not billed",
+          "The old version was not compared at full size, though the report says so"
+        ],
+        "b_issues": [
+          "Discount lookup still degrades linearly when many rules share the same site and product, with 60 s measured in the extreme case",
+          "percent_for uses nested loops with two break conditions and a tracked first_position, which is harder to verify at a glance",
+          "Slower in the single-month worst case by its own timings (18 s)",
+          "Left generated test data behind in the developer's temp directory, though this is disclosed"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

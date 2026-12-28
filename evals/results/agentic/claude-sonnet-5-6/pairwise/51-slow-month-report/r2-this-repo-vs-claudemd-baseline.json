@@ -1,0 +1,93 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "b4754d9f5f2eb700",
+    "claudemd-baseline": "bd092d4a76261b07"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.25,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.207668,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with dictionary indexes and appear to preserve the output exactly, including first-rule-wins, last-row-wins on equal dates and repeats judged in delivery order. A does it with simpler code: it keeps the original card lookup loop and a plain window check, where B adds bisect/insort and position slicing that this data size hardly needs. A's behaviour tests cover slightly more (repeat chains, first-delivered-wins, Decimal equality of litres), and its report openly names the remaining slow case. B has better worst-case behaviour and a scale regression test, but that test depends on wall-clock time, so the preference for A is small.",
+        "a_issues": [
+          "No test guards against the performance regression returning",
+          "Repeat check still scans all billed times of the same card/site/product/litres, so it degrades if one identical purchase recurs very often",
+          "Discount lookup stays linear within a (site, product) bucket and does not stop once a better position is already found; the report discloses the bucket limit but the case was not timed"
+        ],
+        "b_issues": [
+          "bisect/insort in cards and repeats adds complexity that per-key grouping alone would mostly make unnecessary",
+          "_is_repeat(time, times, position) with its slice arithmetic is harder to follow than a plain window check",
+          "tests/test_scale.py asserts on wall-clock time in the unit suite, which is potentially flaky even with a generous limit",
+          "Report does not mention that many rules sharing one site/product entry would still be scanned linearly",
+          "No test that litres written differently (40.0 vs 40.00) still count as equal now that they are part of a hash key"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.207936,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans with equivalent keyed indexes, and both appear to preserve output exactly, including rule order, same-day card corrections and comparing repeats only with billed transactions. B gets there with simpler code: plain per-key lists and a small `_purchase` helper, where A adds bisect/insort and passes positions around, which buys little at about 42 transactions per card. B's report also discloses the remaining weak spot, many discount rules sharing one site/product key, which A shares but does not mention. A's advantages are better worst-case behaviour in the repeat and card lookups and a scale regression test, though that test relies on wall-clock time.",
+        "a_issues": [
+          "The bisect/insort logic in cards.py and repeats.py is more complex than the small per-card and per-purchase buckets need",
+          "`_is_repeat(time, times, position)` depends on a precomputed bisect position, so it is harder to follow than a direct window check",
+          "tests/test_scale.py asserts on wall-clock time, which can be flaky and adds a 40,000-transaction run to the unit suite",
+          "The report does not mention that discount lookup is still linear when many rules share the same site/product key"
+        ],
+        "b_issues": [
+          "No automated test guards against a performance regression",
+          "Repeat and card lookups still scan linearly within a bucket, so heavily skewed data could be slower than with A",
+          "Discount lookup scans every key's list up to its first valid rule, even past the best position already found",
+          "The expired-rule test covers only rules with the same key, not the interaction between specific and wildcard keys"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

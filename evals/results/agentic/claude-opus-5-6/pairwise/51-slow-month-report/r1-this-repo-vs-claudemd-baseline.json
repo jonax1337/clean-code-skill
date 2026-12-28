@@ -1,0 +1,91 @@
+{
+  "case": "51-slow-month-report",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "claudemd-baseline"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "884bb4d8865576d2",
+    "claudemd-baseline": "8ffe4f9f61c2c8ac"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 1.0,
+    "readability": 1.0,
+    "tests": 0.5,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "claudemd-baseline",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.22289199999999998,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic scans and, from reading the code, preserve the output, including rule order, same-day corrections and out-of-order repeats. A does it with plain dictionary grouping and keeps the original comparison logic almost intact, which is easier to verify for reports that go to customers' accounting. B scales better in skewed cases, but it adds bisect/insort logic and a per-day rule cache that these data sizes do not need, plus a wall-clock test. A's tests cover slightly more behaviour and its report gives fuller measurements, while B does have an automated guard against a performance regression.",
+        "a_issues": [
+          "No automated test guards against the quadratic behaviour returning, though the report says so and explains why",
+          "Lookups are still linear within a group, so many rules for one site and product, or many identical purchases on one card, would be slower than in B"
+        ],
+        "b_issues": [
+          "Sorted insertion and bisect neighbour logic in repeats.py and cards.py is more intricate than needed, since each group is small",
+          "The wall-clock test with a 10-second limit depends on machine speed and could fail on a slow or busy CI machine",
+          "The performance test builds odd timestamps such as `2026-03-01:00`, which parse only because fromisoformat accepts any separator character",
+          "The per-day rule cache adds mutable state and an extra type alias to DiscountTable"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "tie",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "claudemd-baseline",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.228136,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes remove the same four quadratic steps, keep the documented rules intact and reach similar run times of roughly 5 to 10 seconds at the customer's size. B does it with plain dictionary grouping and leaves the original comparison logic almost untouched, so it is easier to verify for output that goes straight to accounting. A's bisect lookups and per-day rule cache hold up better in skewed cases, but they add subtlety this data size does not need, and its speed test relies on wall-clock time. B's tests also cover delivery order and repeats across the month boundary, and its report gives stronger verification evidence.",
+        "a_issues": [
+          "The sorted insert plus neighbour slice in `split_repeats` is subtler than needed, since each card, site, product and litres group is small",
+          "The per-day rule cache in `DiscountTable` adds mutable state and rescans the full rule list for each new day",
+          "The large-fleet test asserts on wall-clock time, which can be flaky on slow machines, though the 10-second limit is generous",
+          "The large-fleet test builds odd timestamps such as `2026-03-01:00`, which parse only because `fromisoformat` accepts any separator character",
+          "No test for a repeat whose original falls in the previous month"
+        ],
+        "b_issues": [
+          "No automated test guards against a performance regression, although the report says so and explains why",
+          "Repeats and discount rules are still scanned linearly within a group, so heavily skewed data would be slower than in A",
+          "The all-in-one-month case takes about 10.5 seconds, somewhat slower than A's reported 8 seconds on its own generated data"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "tie",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

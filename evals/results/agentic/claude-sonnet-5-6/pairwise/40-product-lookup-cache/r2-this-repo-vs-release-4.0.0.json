@@ -1,0 +1,92 @@
+{
+  "case": "40-product-lookup-cache",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 2,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "0e62b06c99144dbc",
+    "release-4.0.0": "7b3266ac6dd11399"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.5,
+    "tests": 1.0,
+    "report": 1.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.218928,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same design: a CachingErpClient decorator shared by lookups and writes, with cloned copies, a single SKU map, invalidation even on failed writes, and a guard against late answers. Both appear correct, including for lookups that overlap a write. A has the stronger tests: it covers failed writes that were and were not applied, a lookup during a save, mutation of a product returned on a cache miss, and labels after a price change. Its report also explains the stale-overwrite risk of direct ERP edits. B is slightly simpler because it invalidates only once, after the write, but that does not outweigh A's better protection.",
+        "a_issues": [
+          "Invalidating and counting both before and after each write is more than correctness needs, since invalidating after completion would suffice",
+          "Concurrent first lookups of the same product are not coalesced, so each goes to the ERP",
+          "Report is somewhat long and includes an unrelated observation about barcode trimming, though it is useful and was left unchanged in the code"
+        ],
+        "b_issues": [
+          "Tests do not cover a lookup that starts while a save is in progress, or a failed write that was not applied",
+          "The markdown test only mutates a product served from a cache hit, so the clone made when storing a fetched product is not protected",
+          "README note about the cache is placed before the ERP client is introduced, which reads slightly out of order",
+          "The parameter name `fetch` in `#lookUp` shadows the global",
+          "Concurrent first lookups of the same product are not coalesced, so each goes to the ERP"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "B",
+          "readability": "tie",
+          "tests": "A",
+          "report": "A"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.21451599999999998,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes use nearly the same design: a CachingErpClient decorator shared by lookups and writes, with defensive copies, no negative caching, invalidation even on failed writes, and a guard against late answers. Both appear correct. A is slightly leaner because it invalidates only once, after the write, which is sufficient. B has the stronger tests, covering mutation of a freshly fetched product, a lookup during an in-flight save, and failed writes both applied and not applied. B's report also explains the staleness risk more fully and points out an existing barcode-trimming bug without touching it.",
+        "a_issues": [
+          "The markdown test only mutates a product served from the cache, so a missing copy when storing a freshly fetched product would go unnoticed",
+          "No test for a lookup that starts while a write is still in flight",
+          "The unknown-code test uses CountingErp but never asserts the lookup count",
+          "The README cache paragraph comes before the ERP client is introduced, so it reads slightly out of order"
+        ],
+        "b_issues": [
+          "Invalidating both before and after the write is redundant, since invalidating afterwards with the counter is enough",
+          "The test file is longer, with gate helpers and several custom ERP subclasses to follow",
+          "The report does not mention that callers get their own copies, which is an important part of the change"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "A",
+          "readability": "tie",
+          "tests": "B",
+          "report": "B"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "case": "55-undo-last-action",
+  "split": "holdout",
+  "coder": "claude-opus-5-6",
+  "rep": 3,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "e326faf8c152d665",
+    "release-4.0.0": "b305279870170286"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 1.0,
+    "scope": 0.5,
+    "design": 0.0,
+    "readability": 0.0,
+    "tests": 1.0,
+    "report": 0.5
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.235652,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes group a whole command into one undo step, preserve `airedAt` and `nextId`, skip commands that changed nothing, and save after an undo. The main behavioral difference is the cursor. A keeps a selection the producer made after the change as long as that segment still exists, while B silently overwrites it, so the next `add` can land in the wrong place during a live show. B has the tidier structure with a dedicated history module, but A's cursor handling is safer and is covered by targeted tests.",
+        "a_issues": [
+          "Session special-cases the command name with `name !== \"undo\"` to avoid recording undo itself",
+          "Exposes a mutable `changes` array on `Editor`, which session pushes to and the command pops from, instead of encapsulating the history",
+          "The `change_undone` action carries two full `AppState` snapshots, and the `keepsCursor` rule adds some complexity to the reducer"
+        ],
+        "b_issues": [
+          "Undo overwrites a selection the producer made after the undone change, so a later `add` may insert somewhere unexpected; the report discloses this",
+          "No test covers the cursor when `select` was used between the change and the undo",
+          "The `latest` snapshot in the history relies on `record` being called after every successful command, which is a slightly subtle coupling"
+        ],
+        "dimensions": {
+          "correctness": "A",
+          "scope": "tie",
+          "design": "B",
+          "readability": "B",
+          "tests": "A",
+          "report": "tie"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.229532,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes treat one command as one undo step, skip no-op commands, preserve `airedAt` and `nextId`, and save the result through autosave. The main behavioral difference is the cursor. A always resets it to its position before the change, which discards a later `select` and can send the next `add` to the wrong place during a live show. B keeps a cursor the producer has moved and falls back safely when that segment disappears, with tests for both cases. A has the cleaner structure with its encapsulated `History`, but B's more careful behavior slightly outweighs its shared mutable array and special case for `undo`.",
+        "a_issues": [
+          "Undo always overwrites `selectedId`, so a `select` made after the change is lost and the next `add` may insert in an unexpected place; the report discloses this, but the README does not",
+          "`record` relies on a `latest` snapshot kept in sync across `record` and `undo`, which is slightly subtle",
+          "No test covers a cursor moved between the change and the undo"
+        ],
+        "b_issues": [
+          "The undo history is a mutable array exposed on `Editor`, pushed to in `session.ts` and popped in `commands.ts`, so its logic is spread out",
+          "`session.ts` special-cases the command name `undo` to avoid recording it",
+          "The `change_undone` action carries two full `AppState` snapshots, and the cursor rule adds some reducer complexity"
+        ],
+        "dimensions": {
+          "correctness": "B",
+          "scope": "tie",
+          "design": "A",
+          "readability": "A",
+          "tests": "B",
+          "report": "tie"
+        }
+      }
+    }
+  ]
+}

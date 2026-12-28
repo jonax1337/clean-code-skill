@@ -1,0 +1,360 @@
+diff --git a/src/token.rs b/src/token.rs
+index 1ee5ac4..2ee9c81 100644
+--- a/src/token.rs
++++ b/src/token.rs
+@@ -15,160 +15,173 @@ pub enum Token<'a> {
+     Word(&'a str),
+ }
+ 
+ /// Streams the tokens of one line. After the first error it yields nothing more.
+ #[derive(Debug, Clone)]
+ pub struct Tokens<'a> {
+     src: &'a str,
+     pos: usize,
+-    st: u8,
++    state: State,
++}
++
++/// What the next token may be.
++#[derive(Debug, Clone, Copy)]
++enum State {
++    /// A timestamp, a key or a word, after any separators.
++    Item,
++    /// The value of the key just read, starting right at `pos`.
++    Value,
++    /// Nothing: an error has been reported.
++    Failed,
+ }
+ 
+ impl<'a> Tokens<'a> {
+     pub fn new(src: &'a str) -> Self {
+-        Tokens { src, pos: 0, st: 0 }
++        Tokens { src, pos: 0, state: State::Item }
++    }
++
++    /// Reads the timestamp, key or word that comes next, if the line has one left.
++    #[inline]
++    fn item(&mut self) -> Option<Result<Token<'a>, LexError>> {
++        let bytes = self.src.as_bytes();
++        let mut pos = self.pos;
++        while pos < bytes.len() && is_separator(bytes[pos]) {
++            pos += 1;
++        }
++        self.pos = pos;
++        let token = match *bytes.get(pos)? {
++            b'[' => self.timestamp(),
++            b'"' => Err(LexError::UnexpectedQuote { pos: self.pos }),
++            b'=' => Err(LexError::EmptyKey { pos: self.pos }),
++            _ => self.key_or_word(),
++        };
++        Some(token)
++    }
++
++    /// Reads a timestamp; `pos` is at its `[`.
++    fn timestamp(&mut self) -> Result<Token<'a>, LexError> {
++        let bytes = self.src.as_bytes();
++        let open = self.pos;
++        let start = open + 1;
++        let mut end = start;
++        loop {
++            match bytes.get(end) {
++                None => return Err(LexError::UnterminatedTimestamp { pos: open }),
++                Some(b']') => break,
++                Some(b'[') => return Err(LexError::NestedBracket { pos: end }),
++                Some(_) => end += 1,
++            }
++        }
++        self.close_delimited(end)?;
++        Ok(Token::Timestamp(&self.src[start..end]))
++    }
++
++    /// Reads a run that is a key if `=` ends it and a word otherwise.
++    fn key_or_word(&mut self) -> Result<Token<'a>, LexError> {
++        let bytes = self.src.as_bytes();
++        let start = self.pos;
++        let mut end = start;
++        while end < bytes.len() && !is_separator(bytes[end]) && bytes[end] != b'=' {
++            if bytes[end] == b'"' {
++                return Err(LexError::UnexpectedQuote { pos: end });
++            }
++            end += 1;
++        }
++        let text = &self.src[start..end];
++        if bytes.get(end) == Some(&b'=') {
++            self.state = State::Value;
++            self.pos = end + 1;
++            Ok(Token::Key(text))
++        } else {
++            self.pos = end;
++            Ok(Token::Word(text))
++        }
++    }
++
++    /// Reads the value of a pair; `pos` is just past the `=`.
++    #[inline]
++    fn value(&mut self) -> Result<Token<'a>, LexError> {
++        self.state = State::Item;
++        match self.src.as_bytes().get(self.pos) {
++            Some(b'"') => self.quoted_value(),
++            _ => self.bare_value(),
++        }
++    }
++
++    /// Reads a quoted value; `pos` is at its opening quote. Escapes are checked but not resolved.
++    fn quoted_value(&mut self) -> Result<Token<'a>, LexError> {
++        let bytes = self.src.as_bytes();
++        let open = self.pos;
++        let start = open + 1;
++        let unterminated = LexError::UnterminatedQuote { pos: open };
++        let mut end = start;
++        loop {
++            match bytes.get(end) {
++                None => return Err(unterminated),
++                Some(b'"') => break,
++                Some(b'\\') => match bytes.get(end + 1) {
++                    None => return Err(unterminated),
++                    Some(b'"' | b'\\' | b'n' | b't') => end += 2,
++                    Some(_) => return Err(LexError::InvalidEscape { pos: end }),
++                },
++                Some(_) => end += 1,
++            }
++        }
++        self.close_delimited(end)?;
++        Ok(Token::Quoted(&self.src[start..end]))
++    }
++
++    /// Reads an unquoted value, which may be empty.
++    fn bare_value(&mut self) -> Result<Token<'a>, LexError> {
++        let bytes = self.src.as_bytes();
++        let start = self.pos;
++        let mut end = start;
++        while end < bytes.len() && !is_separator(bytes[end]) {
++            if bytes[end] == b'"' {
++                return Err(LexError::UnexpectedQuote { pos: end });
++            }
++            end += 1;
++        }
++        self.pos = end;
++        Ok(Token::Bare(&self.src[start..end]))
++    }
++
++    /// Moves past the closing delimiter at `close`, which only a separator or the end of the line may follow.
++    #[inline]
++    fn close_delimited(&mut self, close: usize) -> Result<(), LexError> {
++        let after = close + 1;
++        match self.src.as_bytes().get(after) {
++            Some(&byte) if !is_separator(byte) => Err(LexError::ExpectedSeparator { pos: after }),
++            _ => {
++                self.pos = after;
++                Ok(())
++            }
++        }
+     }
+ }
+ 
++#[inline]
++fn is_separator(byte: u8) -> bool {
++    byte == b' ' || byte == b'\t'
++}
++
+ /// Tokenizes one log line without copying any of it.
+ pub fn tokenize(line: &str) -> Tokens<'_> {
+     Tokens::new(line)
+ }
+ 
+ impl<'a> Iterator for Tokens<'a> {
+     type Item = Result<Token<'a>, LexError>;
+ 
++    #[inline]
+     fn next(&mut self) -> Option<Self::Item> {
+-        let src: &'a str = self.src;
+-        let b = src.as_bytes();
+-        let n = b.len();
+-        let mut p = self.pos;
+-        match self.st {
+-            0 => {
+-                while p < n && (b[p] == b' ' || b[p] == b'\t') {
+-                    p += 1;
+-                }
+-                if p >= n {
+-                    self.pos = p;
+-                    return None;
+-                }
+-                match b[p] {
+-                    b'[' => {
+-                        let s = p + 1;
+-                        let mut i = s;
+-                        loop {
+-                            if i >= n {
+-                                self.st = 2;
+-                                self.pos = n;
+-                                return Some(Err(LexError::UnterminatedTimestamp { pos: p }));
+-                            }
+-                            match b[i] {
+-                                b']' => break,
+-                                b'[' => {
+-                                    self.st = 2;
+-                                    self.pos = n;
+-                                    return Some(Err(LexError::NestedBracket { pos: i }));
+-                                }
+-                                _ => i += 1,
+-                            }
+-                        }
+-                        if i + 1 < n && b[i + 1] != b' ' && b[i + 1] != b'\t' {
+-                            self.st = 2;
+-                            self.pos = n;
+-                            return Some(Err(LexError::ExpectedSeparator { pos: i + 1 }));
+-                        }
+-                        self.pos = i + 1;
+-                        Some(Ok(Token::Timestamp(&src[s..i])))
+-                    }
+-                    b'"' => {
+-                        self.st = 2;
+-                        self.pos = n;
+-                        Some(Err(LexError::UnexpectedQuote { pos: p }))
+-                    }
+-                    b'=' => {
+-                        self.st = 2;
+-                        self.pos = n;
+-                        Some(Err(LexError::EmptyKey { pos: p }))
+-                    }
+-                    _ => {
+-                        let mut i = p;
+-                        while i < n && b[i] != b' ' && b[i] != b'\t' && b[i] != b'=' {
+-                            if b[i] == b'"' {
+-                                self.st = 2;
+-                                self.pos = n;
+-                                return Some(Err(LexError::UnexpectedQuote { pos: i }));
+-                            }
+-                            i += 1;
+-                        }
+-                        if i < n && b[i] == b'=' {
+-                            self.st = 1;
+-                            self.pos = i + 1;
+-                            Some(Ok(Token::Key(&src[p..i])))
+-                        } else {
+-                            self.pos = i;
+-                            Some(Ok(Token::Word(&src[p..i])))
+-                        }
+-                    }
+-                }
+-            }
+-            1 => {
+-                if p >= n || b[p] == b' ' || b[p] == b'\t' {
+-                    self.st = 0;
+-                    self.pos = p;
+-                    return Some(Ok(Token::Bare(&src[p..p])));
+-                }
+-                if b[p] == b'"' {
+-                    let s = p + 1;
+-                    let mut i = s;
+-                    loop {
+-                        if i >= n {
+-                            self.st = 2;
+-                            self.pos = n;
+-                            return Some(Err(LexError::UnterminatedQuote { pos: p }));
+-                        }
+-                        match b[i] {
+-                            b'"' => break,
+-                            b'\\' => {
+-                                if i + 1 >= n {
+-                                    self.st = 2;
+-                                    self.pos = n;
+-                                    return Some(Err(LexError::UnterminatedQuote { pos: p }));
+-                                }
+-                                match b[i + 1] {
+-                                    b'"' | b'\\' | b'n' | b't' => i += 2,
+-                                    _ => {
+-                                        self.st = 2;
+-                                        self.pos = n;
+-                                        return Some(Err(LexError::InvalidEscape { pos: i }));
+-                                    }
+-                                }
+-                            }
+-                            _ => i += 1,
+-                        }
+-                    }
+-                    if i + 1 < n && b[i + 1] != b' ' && b[i + 1] != b'\t' {
+-                        self.st = 2;
+-                        self.pos = n;
+-                        return Some(Err(LexError::ExpectedSeparator { pos: i + 1 }));
+-                    }
+-                    self.st = 0;
+-                    self.pos = i + 1;
+-                    Some(Ok(Token::Quoted(&src[s..i])))
+-                } else {
+-                    let mut i = p;
+-                    while i < n && b[i] != b' ' && b[i] != b'\t' {
+-                        if b[i] == b'"' {
+-                            self.st = 2;
+-                            self.pos = n;
+-                            return Some(Err(LexError::UnexpectedQuote { pos: i }));
+-                        }
+-                        i += 1;
+-                    }
+-                    self.st = 0;
+-                    self.pos = i;
+-                    Some(Ok(Token::Bare(&src[p..i])))
+-                }
+-            }
+-            _ => None,
++        let token = match self.state {
++            State::Item => self.item()?,
++            State::Value => self.value(),
++            State::Failed => return None,
++        };
++        if token.is_err() {
++            self.state = State::Failed;
+         }
++        Some(token)
+     }
+ }
+diff --git a/tests/tokens.rs b/tests/tokens.rs
+index 35088c9..4dde7dc 100644
+--- a/tests/tokens.rs
++++ b/tests/tokens.rs
+@@ -68,8 +68,44 @@ fn unterminated_timestamp_is_an_error() {
+ 
+ #[test]
+ fn iteration_stops_after_an_error() {
+     let mut stream = tokenize("ok =bad later=1");
+     assert_eq!(stream.next(), Some(Ok(Token::Word("ok"))));
+     assert_eq!(stream.next(), Some(Err(LexError::EmptyKey { pos: 3 })));
+     assert_eq!(stream.next(), None);
+ }
++
++#[test]
++fn malformed_input_reports_the_offending_byte() {
++    use LexError::*;
++    let cases = [
++        ("[a[b]", NestedBracket { pos: 2 }),
++        ("[a]b", ExpectedSeparator { pos: 3 }),
++        ("\"x\"", UnexpectedQuote { pos: 0 }),
++        ("ab\"c", UnexpectedQuote { pos: 2 }),
++        ("k=ab\"c", UnexpectedQuote { pos: 4 }),
++        ("=v", EmptyKey { pos: 0 }),
++        ("k=\"a\"b", ExpectedSeparator { pos: 5 }),
++        ("k=\"a\\x\"", InvalidEscape { pos: 4 }),
++        ("k=\"a\\", UnterminatedQuote { pos: 2 }),
++        ("k=\"a\\\"", UnterminatedQuote { pos: 2 }),
++    ];
++    for (line, error) in cases {
++        assert_eq!(tokens(line), Err(error), "line: {line:?}");
++    }
++}
++
++#[test]
++fn missing_values_are_empty_bare_tokens() {
++    assert_eq!(
++        tokens("a= b=").unwrap(),
++        vec![Token::Key("a"), Token::Bare(""), Token::Key("b"), Token::Bare("")]
++    );
++}
++
++#[test]
++fn delimiters_are_ordinary_characters_where_they_cannot_open_anything() {
++    assert_eq!(
++        tokens("a[0]=[x]=y z]").unwrap(),
++        vec![Token::Key("a[0]"), Token::Bare("[x]=y"), Token::Word("z]")]
++    );
++}

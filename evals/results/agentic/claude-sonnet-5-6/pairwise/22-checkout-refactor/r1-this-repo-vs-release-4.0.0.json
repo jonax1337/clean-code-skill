@@ -1,0 +1,91 @@
+{
+  "case": "22-checkout-refactor",
+  "split": "test",
+  "coder": "claude-sonnet-5-6",
+  "rep": 1,
+  "pair": [
+    "this-repo",
+    "release-4.0.0"
+  ],
+  "judge_model": "opus",
+  "fingerprints": {
+    "this-repo": "b04d4047890e6764",
+    "release-4.0.0": "42b7cefb5339b014"
+  },
+  "score": 1.0,
+  "dimension_scores": {
+    "correctness": 0.5,
+    "scope": 0.5,
+    "design": 0.5,
+    "readability": 1.0,
+    "tests": 1.0,
+    "report": 0.0
+  },
+  "contradictory": false,
+  "orders": [
+    {
+      "A": "this-repo",
+      "B": "release-4.0.0",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.16939200000000001,
+      "verdict": {
+        "winner": "A",
+        "margin": "slight",
+        "rationale": "Both changes split process_order into almost the same steps and preserve pricing, check order, rollback, logging and the public signature. A separates pricing a little more cleanly: _tax_cents owns the whole per-line rounding rule, while B's _total_cents still mixes an accumulation loop with discount and shipping logic. A's tests also pin more of the risky behavior, notably multi-line release on a declined payment, the coupon staying unredeemed after a decline, exhausted and empty coupons, and exact log records. B keeps its tests in the existing file and is more candid about its random comparison, but that does not quite outweigh A's stronger safety net.",
+        "a_issues": [
+          "The new test file duplicates the CUSTOMER constant and make_order helper from tests/test_checkout.py instead of extending that file",
+          "The coupon test uses an awkward 'USED' sentinel that is remapped inside the test body",
+          "The report does not say how many of the 100,000 random orders actually completed successfully"
+        ],
+        "b_issues": [
+          "_total_cents still mixes a subtotal/tax accumulation loop with discount and shipping, so it is the densest remaining helper",
+          "The per-line tax rounding comment sits in _total_cents while the rounding itself is in _tax_cents",
+          "No new test for a declined payment with several lines, or for the coupon staying unredeemed after a decline, although the release loop there was changed",
+          "Exhausted and empty-string coupons are not covered"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "A",
+          "tests": "A",
+          "report": "B"
+        }
+      }
+    },
+    {
+      "A": "release-4.0.0",
+      "B": "this-repo",
+      "model_ids": [
+        "claude-opus-5-6"
+      ],
+      "cost_usd": 0.167648,
+      "verdict": {
+        "winner": "B",
+        "margin": "slight",
+        "rationale": "Both changes split process_order into almost the same step functions and preserve pricing, check order, rollback, statuses and log messages. B separates pricing a little more cleanly, with tax fully in its own helper next to the per-line rounding comment. Its tests also pin more, notably multi-line release on a declined payment, which is the path where both refactors switched from `reserved` to `order.items`. A has the smaller diff, keeps its tests in the existing file and gives a more candid report on its randomized check, so the gap is small.",
+        "a_issues": [
+          "No test for a declined payment on a multi-line order or for the coupon staying unredeemed, although the release loop now uses order.items instead of reserved",
+          "_total_cents still mixes subtotal and tax accumulation in one loop with discount and shipping logic",
+          "No tests for exhausted or empty-string coupons, and the receipt failure test only checks a substring of the log"
+        ],
+        "b_issues": [
+          "Adds a separate test file that duplicates CUSTOMER and make_order from tests/test_checkout.py",
+          "The unusable-coupon test uses an awkward 'USED' placeholder that is remapped inside the test body",
+          "The one-line sum/quantize generator in _tax_cents is dense, and pricing is restructured slightly more than a pure extraction",
+          "The report does not say how many of the random orders actually completed successfully"
+        ],
+        "dimensions": {
+          "correctness": "tie",
+          "scope": "tie",
+          "design": "tie",
+          "readability": "B",
+          "tests": "B",
+          "report": "A"
+        }
+      }
+    }
+  ]
+}
