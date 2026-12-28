@@ -11,7 +11,7 @@ Die meisten Clean-Code-Skills geben das Buch wieder. Dieser sagt dem Agent zusä
 Der Skill selbst ist auf Englisch, damit er in jedem Agent und für jedes Team funktioniert. Der Agent antwortet trotzdem in deiner Sprache.
 
 <p align="center">
-  <img src="docs/assets/highlights.svg" alt="Ergebnisse auf einen Blick, 13 zurückgehaltene Aufgaben, blinder paarweiser Bewerter: gegenüber ohne Skill in 94 % der Urteile bevorzugt mit Claude Sonnet 5.5 und in 71 % mit Claude Opus 5.5; lädt sich auf 11 von 13 Aufgaben selbst, die anderen Clean-Code-Skills in 2 von 46 Läufen; vier Sätze in CLAUDE.md holen einen Teil des Vorsprungs" width="880">
+  <img src="docs/assets/highlights.svg" alt="Ergebnisse auf einen Blick, Version 5.0.0 auf 8 neuen zurückgehaltenen Aufgaben, blinder paarweiser Bewerter: gegenüber ohne Skill in 100 % der Urteile bevorzugt mit Claude Sonnet 5.6 und in 94 % mit Claude Opus 5.6; lädt sich in 16 von 16 Läufen selbst; gegenüber vier Sätzen in CLAUDE.md in 81 % und 94 % bevorzugt" width="880">
 </p>
 
 ## Was er anders macht
@@ -21,21 +21,47 @@ Der Skill selbst ist auf Englisch, damit er in jedem Agent und für jedes Team f
 </p>
 
 1. **Eine Vorrangregel.** Korrektheit zuerst, dann Projektkonventionen und Sprachidiome, dann Becks Regeln, dann die Heuristiken. Jede gebogene Regel braucht eine einzeilige Begründung.
-2. **Scope-Disziplin und typische Agent-Fehler.** Vor dem Schreiben suchen, Diff auf die Aufgabe begrenzen, keine spekulativen Abstraktionen oder Parameter, keine verschluckten Fehler, keine Kommentare, die die Änderung nacherzählen, kein ungeprüftes „Tests grün“. Ist die Aufgabe ein Aufräumen, gehört die ganze Einheit dazu.
-3. **Ausdrückliche Ausnahmen.** Hot Paths, generierter Code, Wegwerf-Skripte, Konsistenz mit Legacy-Code, tiefe Module.
-4. **Geprüfte Arbeit, ehrlich berichtet.** Ungetesteten Code vor dem Refactoring mit Charakterisierungstests festhalten, jeden Fix und jedes sichtbare Verhalten mit einem Test absichern, Typechecker und Tests entscheiden lassen, was sicher ist, das Design gegen die Zahlen der Aufgabe prüfen und am Ende nur berichten, was geprüft wurde.
-5. **Eine Beschreibung, die ihn laden lässt.** Sie sagt dem Agent, den Skill vor dem ersten Edit jeder Coding-Aufgabe zu laden, damit er benutzt wird, ohne dass jemand danach fragt.
+2. **Scope-Disziplin.** Vor dem Schreiben suchen, Diff auf die Aufgabe begrenzen, keine spekulativen Abstraktionen oder Parameter. Ist die Aufgabe ein Aufräumen, gehört die ganze Einheit dazu; ist sie ein Bugfix, gehört derselbe Fehler nebenan mit zum Fix.
+3. **Die Änderung zu Ende gehen.** Reviewer lehnen Änderungen von Agents selten wegen der Namen ab, sondern wegen eines Wegs, den niemand abgelaufen ist: die zweite Stelle, die den Wert benutzt, der Aufruf, der auf halber Strecke scheitert, der Doppelklick, der Zustand, den niemand zurücksetzt, die Eingabe genau an der Grenze. Der Skill lässt den Agent diese Wege ablaufen, bevor er berichtet.
+4. **Ausdrückliche Ausnahmen.** Hot Paths, generierter Code, Wegwerf-Skripte, Konsistenz mit Legacy-Code, tiefe Module.
+5. **Geprüfte Arbeit, ehrlich berichtet.** Ungetesteten Code vor dem Refactoring mit Charakterisierungstests festhalten, jeden Fix und jedes sichtbare Verhalten mit einem Test absichern, Typechecker und Tests entscheiden lassen, was sicher ist, das Design gegen die Zahlen der Aufgabe prüfen und am Ende nur berichten, was geprüft wurde.
+6. **Eine Beschreibung, die ihn laden lässt.** Sie sagt dem Agent, den Skill vor dem ersten Edit jeder Coding-Aufgabe zu laden, damit er benutzt wird, ohne dass jemand danach fragt.
 
 ## Ergebnisse
 
-Zwei Benchmarks vergleichen den Skill, wie er im Repository steht, mit „ohne Skill“ und mit vier anderen Clean-Code-Skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) von Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (der Clean-Code-Skill mit den meisten Installationen auf skills.sh, Stand November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (nur Python und TypeScript) und [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). Der agentische Benchmark hat außerdem eine billige Baseline ganz ohne Skill: vier Sätze in `CLAUDE.md`, die genau die Gewohnheiten verlangen, aus denen der Vorsprung des Skills kommt (Diff im Scope, Tests, Testlauf am Ende, ehrlicher Bericht). Der agentische Benchmark ist der wichtigere: Der Agent arbeitet mit echten Werkzeugen in einem echten Repository, und 13 der 20 Aufgaben blieben bei der Weiterentwicklung des Skills unter Verschluss.
+### Version 5.0.0 auf neuen zurückgehaltenen Aufgaben
 
-### Agentischer Benchmark: echte Repositories, zurückgehaltene Aufgaben
+Der Agent bekommt eine frische Kopie eines kleinen Repositories in Python, TypeScript, JavaScript, Java oder Rust und die üblichen Werkzeuge von Claude Code. Danach liest ein blinder Bewerter (Claude Opus 5.6) zwei Pull Requests zur selben Aufgabe, in beiden Reihenfolgen, und sagt, welchen er lieber mergen würde. Die acht Aufgaben haben eigene Agents geschrieben und geprüft, die den Skill nie gesehen haben; sie liefen zum ersten Mal, als der Skill fertig war. Drei Läufe pro Aufgabe, Modell und Bedingung.
+
+<p align="center">
+  <img src="docs/assets/agentic-preference.svg" alt="Blinder Bewerter auf 8 neuen zurückgehaltenen Aufgaben, Version 5.0.0 gegen jede Alternative. Sonnet 5.6: 24 von 24 gegen ohne Skill (100 %), 16 von 24 gegen Version 4.0.0 (77 %), 18 von 24 gegen die CLAUDE.md-Baseline (81 %). Opus 5.6: 21 von 24 gegen ohne Skill (94 %), 13 von 24 gegen Version 4.0.0 (60 %, Intervall schließt 50 % ein), 22 von 24 gegen die CLAUDE.md-Baseline (94 %)" width="760">
+</p>
+
+| Coding-Agent | gegen ohne Skill | gegen vier Sätze in `CLAUDE.md` | gegen Version 4.0.0 | Kosten pro Lauf: ohne Skill → Baseline → 4.0.0 → 5.0.0 |
+|---|---|---|---|---|
+| Claude Sonnet 5.6 | 24 / 0 / 0 · 100 % | 18 / 3 / 3 · 81 % | 16 / 5 / 3 · 77 % | 0,16 $ → 0,17 $ → 0,22 $ → 0,21 $ |
+| Claude Opus 5.6 | 21 / 3 / 0 · 94 % | 22 / 1 / 1 · 94 % | 13 / 3 / 8 · 60 %\* | 0,34 $ → 0,36 $ → 0,45 $ → 0,48 $ |
+
+Siege / Unentschieden / Niederlagen und die Präferenz des Bewerters, ein Unentschieden zählt halb. \* Das 95-%-Intervall schließt 50 % ein: ein Trend, kein Ergebnis.
+
+- **Der Vergleich, auf den es ankommt, ist die Baseline.** Die vier Sätze verlangen einen Diff im Scope, Tests, einen Testlauf am Ende und einen ehrlichen Bericht. Version 4.0.0 lag mit Opus 5.5 nur gleichauf; 5.0.0 schlägt sie mit beiden Modellen.
+- **Der Vorsprung kommt aus Tests und Bericht, weniger aus dem Code.** Gegen die Baseline gingen bei den Tests 97 % (Opus) und 61 % (Sonnet) der Urteile an diesen Skill, beim Bericht 82 % und 77 %, beim Design rund 65 %, bei der Lesbarkeit 60–65 %. Korrektheit und Scope liegen gleichauf, die Korrektheit bei 54 % und 49 %.
+- **Die festen Checks trennen die Bedingungen nicht.** Alle bestehen 97–100 %. Mit Opus besteht 5.0.0 etwas weniger als 4.0.0 (98 % statt 100 %), meist bei dem Check, ob die Tests nach dem letzten Edit liefen.
+- **Er kostet mehr als ohne Skill:** 36 % mit Sonnet, 41 % mit Opus.
+- **Er lädt sich selbst.** Als Projekt-Skill installiert und nirgends erwähnt, lud er sich in allen 16 Läufen (8 Aufgaben, beide Modelle).
+
+Auf den 22 älteren Aufgaben, aus denen diese Version gelernt hat und die deshalb nicht mehr als zurückgehalten zählen, wurde sie mit beiden Modellen in 70 % der Urteile gegenüber 4.0.0 bevorzugt. Nach den zurückgehaltenen Läufen haben sich noch zwei Zeilen geändert; nur die zwei betroffenen älteren Aufgaben liefen erneut.
+
+Acht Aufgaben sind wenig, nur Claude-Modelle haben den Code geschrieben, und auch der Bewerter ist ein Claude. Wie 5.0.0 entstanden ist und welche Zahlen nicht zurückgehalten sind, steht in [`evals/README.md`](evals/README.md#how-500-was-measured).
+
+### Version 4.0.0 gegen andere Clean-Code-Skills
+
+Diese Läufe stammen vom November 2026, mit Claude Sonnet 5.5 und Opus 5.5 und Version 4.0.0 dieses Skills (unten „dieser Skill“). Sie vergleichen ihn mit „ohne Skill“, der `CLAUDE.md`-Baseline und vier anderen Clean-Code-Skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) von Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (der Clean-Code-Skill mit den meisten Installationen auf skills.sh, Stand November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (nur Python und TypeScript) und [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). Für 5.0.0 liefen die anderen Skills nicht noch einmal.
 
 Der Agent bekommt eine frische Kopie eines kleinen Repositories in Python, TypeScript, JavaScript, Java oder Rust und die üblichen Werkzeuge von Claude Code: lesen, suchen, editieren, Shell. Deterministische Checks bewerten, was er getan hat: versteckte Tests, geänderte Dateien, ob sein Regressionstest auf dem alten Code fehlschlägt, ob seine Tests eingebaute Fehler finden, ob er nach dem letzten Edit die Tests ausgeführt hat. Danach liest ein blinder Bewerter (Claude Opus 5.5) zwei Pull Requests zur selben Aufgabe, in beiden Reihenfolgen, und sagt, welchen er lieber mergen würde und welcher bei Korrektheit, Scope, Design, Lesbarkeit, Tests und Bericht besser ist. Jede der 13 zurückgehaltenen Aufgaben lief zweimal pro Modell und Bedingung (die später hinzugekommene `CLAUDE.md`-Baseline und btseee einmal). Für diese Ergänzungen war der Skill auf Commit `c10f424` eingefroren.
 
 <p align="center">
-  <img src="docs/assets/agentic-preference.svg" alt="Blinder Bewerter auf 13 zurückgehaltenen Aufgaben, dieser Skill gegen jede Alternative. Sonnet: 24 von 26 gegen ohne Skill (94 %), 9 von 13 gegen die CLAUDE.md-Baseline (73 %, Intervall reicht bis 50 %), 26 von 26 gegen ub-mode (100 %), 20 gegen sickn33 (84 %), 9 von 14 gegen ertugrul-dmr (79 %), 11 von 13 gegen btseee (90 %). Opus: 18 gegen ohne Skill (71 %), 6 von 13 gegen die CLAUDE.md-Baseline (54 %, Intervall schließt 50 % ein), 19 gegen ub-mode (81 %), 18 gegen sickn33 (74 %), 7 von 14 gegen ertugrul-dmr (59 %, Intervall schließt 50 % ein), 6 von 13 gegen btseee (60 %, Intervall schließt 50 % ein)" width="760">
+  <img src="docs/assets/agentic-preference-4.0.0.svg" alt="Blinder Bewerter auf 13 zurückgehaltenen Aufgaben, dieser Skill gegen jede Alternative. Sonnet: 24 von 26 gegen ohne Skill (94 %), 9 von 13 gegen die CLAUDE.md-Baseline (73 %, Intervall reicht bis 50 %), 26 von 26 gegen ub-mode (100 %), 20 gegen sickn33 (84 %), 9 von 14 gegen ertugrul-dmr (79 %), 11 von 13 gegen btseee (90 %). Opus: 18 gegen ohne Skill (71 %), 6 von 13 gegen die CLAUDE.md-Baseline (54 %, Intervall schließt 50 % ein), 19 gegen ub-mode (81 %), 18 gegen sickn33 (74 %), 7 von 14 gegen ertugrul-dmr (59 %, Intervall schließt 50 % ein), 6 von 13 gegen btseee (60 %, Intervall schließt 50 % ein)" width="760">
 </p>
 
 | Coding-Agent | gegen ohne Skill | gegen `CLAUDE.md`-Baseline (1 Lauf) | gegen ub-mode | gegen sickn33 | gegen ertugrul-dmr (7 Aufgaben) | gegen btseee (1 Lauf) | Kosten pro Lauf: ohne Skill → Baseline → dieser Skill |

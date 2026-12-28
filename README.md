@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-284fba?labelColor=172740"></a>
   <a href="https://agentskills.io"><img alt="Agent Skills format" src="https://img.shields.io/badge/format-Agent%20Skills-284fba?labelColor=172740"></a>
-  <a href="evals/README.md"><img alt="Evals: 28 tasks, blind-graded" src="https://img.shields.io/badge/evals-28%20tasks%2C%20blind--graded-284fba?labelColor=172740"></a>
+  <a href="evals/README.md"><img alt="Evals: 49 tasks, blind-graded" src="https://img.shields.io/badge/evals-49%20tasks%2C%20blind--graded-284fba?labelColor=172740"></a>
   <a href="README.de.md"><img alt="Deutsch" src="https://img.shields.io/badge/lang-Deutsch-435573?labelColor=172740"></a>
 </p>
 
@@ -14,42 +14,68 @@
 Most clean-code skills restate the book. This one also tells the agent **when the book loses**: when the language has a different idiom, when the codebase has a convention, when the code is a hot path, or when "cleaning up" means touching code nobody asked about.
 
 <p align="center">
-  <img src="docs/assets/highlights.svg" alt="Results at a glance, 13 held-out tasks, blind pairwise judge: preferred over no skill in 94% of verdicts with Claude Sonnet 5.5 and 71% with Claude Opus 5.5; loaded on its own on 11 of 13 tasks, the other clean-code skills in 2 of 46 runs; four sentences in CLAUDE.md get part of the lead" width="880">
+  <img src="docs/assets/highlights.svg" alt="Results at a glance, version 5.0.0 on 8 new held-out tasks, blind pairwise judge: preferred over no skill in 100% of verdicts with Claude Sonnet 5.6 and 94% with Claude Opus 5.6; loaded on its own in 16 of 16 runs; preferred over four sentences in CLAUDE.md in 81% and 94%" width="880">
 </p>
 
 ## Why another clean-code skill
 
-An agent that applies the book literally, or does not get it at all, makes predictable mistakes. In the eval runs below:
+An agent that applies the book literally, or does not get it at all, makes predictable mistakes. In the eval runs for version 4.0.0:
 
 - without a skill, and with ub-mode or sickn33 loaded, the agent added a `currency` parameter nobody asked for, in all three runs;
 - with a book-summary skill loaded, the agent pulled the bit test of a per-packet hot loop into a helper method in all three runs, because "functions should be small", and left the vague exception as it was;
 - without a skill, the agent added a feature with no test and never ran the tests after its last edit, and fixed a bug without a regression test, in all three runs;
 - installed next to the code and never mentioned, the other clean-code skills loaded on their own in 2 of 46 runs, so in practice they were not used at all.
 
-This skill addresses these with five additions on top of the book:
+This skill addresses these with six additions on top of the book:
 
 <p align="center">
   <img src="docs/assets/precedence.svg" alt="Precedence: 1 correct and verified, 2 the codebase and the language, 3 Beck's four rules, 4 heuristics C1–T9" width="760">
 </p>
 
 1. **A precedence order.** Correctness first, then the codebase's conventions and the language's idioms, then Beck's rules, then the heuristics. Every bent rule needs a one-line reason.
-2. **Scope discipline and agent failure modes.** Search before writing, keep the diff to the task, no speculative abstractions or parameters, no swallowed errors, no narrating comments, no unverified "tests pass". When the task *is* a cleanup, the whole unit is in scope.
-3. **Explicit exceptions.** Hot paths, generated code, throwaway scripts, legacy consistency, deep modules.
-4. **Verified work, reported accurately.** Pin untested code with characterization tests before refactoring it, cover every fix and every visible behavior with a test, let the type checker and the tests decide what is safe, check the design against the numbers the task states, and end with a report that claims only what was checked.
-5. **A description that makes it load.** It tells the agent to load the skill before its first edit on any coding task, so it is used without anyone asking for it.
+2. **Scope discipline.** Search before writing, keep the diff to the task, no speculative abstractions or parameters. When the task *is* a cleanup, the whole unit is in scope; when it is a bug, the same mistake next door belongs to the fix.
+3. **Following the change through.** Reviewers rarely reject an agent's change for its names. They reject it for a path the author never walked: the second place that uses the value, the call that fails halfway, the double click, the state nobody resets, the input exactly at the limit. The skill has the agent walk them before it reports.
+4. **Explicit exceptions.** Hot paths, generated code, throwaway scripts, legacy consistency, deep modules.
+5. **Verified work, reported accurately.** Pin untested code with characterization tests before refactoring it, cover every fix and every visible behavior with a test, let the type checker and the tests decide what is safe, check the design against the numbers the task states, and end with a report that claims only what was checked.
+6. **A description that makes it load.** It tells the agent to load the skill before its first edit on any coding task, so it is used without anyone asking for it.
 
 ## Results
 
-Two benchmarks compare this skill as it is in the repository with no skill and with four other clean-code skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) by Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (the clean-code skill with the most installs on skills.sh as of November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (Python and TypeScript only) and [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). The agentic one also has a cheap baseline without any skill: four sentences in `CLAUDE.md` that ask for exactly the habits the skill's lead comes from (a scoped diff, tests, a test run at the end, an honest report). The agentic track is the main evidence: the agent works in a real repository with real tools, and 13 of its 20 tasks were held out while the skill was improved.
+### Version 5.0.0 on new held-out tasks
 
-### Agentic track: real repositories, held-out tasks
+The coding agent gets a fresh copy of a small repository in Python, TypeScript, JavaScript, Java or Rust and the tools Claude Code normally has. A blind judge (Claude Opus 5.6) then reads two pull requests for the same task, once in each order, and says which one it would rather merge. The eight tasks were written and reviewed by separate agents that never saw the skill, and were first run after the skill was finished. Three runs per task, model and condition.
+
+<p align="center">
+  <img src="docs/assets/agentic-preference.svg" alt="Blind judge on 8 new held-out tasks, version 5.0.0 against each alternative. Sonnet 5.6: 24 of 24 against no skill (100%), 16 of 24 against version 4.0.0 (77%), 18 of 24 against the CLAUDE.md baseline (81%). Opus 5.6: 21 of 24 against no skill (94%), 13 of 24 against version 4.0.0 (60%, interval includes 50%), 22 of 24 against the CLAUDE.md baseline (94%)" width="760">
+</p>
+
+| Coding agent | vs no skill | vs four sentences in `CLAUDE.md` | vs version 4.0.0 | Avg. cost per run: no skill → baseline → 4.0.0 → 5.0.0 |
+|---|---|---|---|---|
+| Claude Sonnet 5.6 | 24 / 0 / 0 · 100% | 18 / 3 / 3 · 81% | 16 / 5 / 3 · 77% | $0.16 → $0.17 → $0.22 → $0.21 |
+| Claude Opus 5.6 | 21 / 3 / 0 · 94% | 22 / 1 / 1 · 94% | 13 / 3 / 8 · 60%\* | $0.34 → $0.36 → $0.45 → $0.48 |
+
+Wins / ties / losses and the judge's preference, a tie counting half. \* The 95% interval includes 50%: a trend, not a result.
+
+- **The baseline is the comparison that matters.** The four sentences ask for a scoped diff, tests, a final test run and an honest report. Version 4.0.0 only came out even with them under Opus 5.5; 5.0.0 beats them with both models.
+- **The lead comes from tests and the report, less from the code.** Against the baseline, the judge gave this skill 97% (Opus) and 61% (Sonnet) of the verdicts on tests, 82% and 77% on the report, about 65% on design and 60–65% on readability. Correctness and scope are even: 54% and 49% on correctness.
+- **The deterministic checks do not separate the conditions.** All of them pass 97–100%. With Opus, 5.0.0 passes slightly fewer than 4.0.0 (98% against 100%), mostly on the check that the tests ran after the last edit.
+- **It costs more than no skill:** 36% with Sonnet, 41% with Opus.
+- **It loads on its own.** Installed as a project skill and never mentioned, it loaded in all 16 runs (8 tasks, both models).
+
+On the 22 older tasks, which informed this version and are therefore not held out, it was preferred over 4.0.0 in 70% of verdicts with both models. After the held-out runs, two lines changed; only the two affected older tasks were run again.
+
+Eight tasks are a small sample, only Claude models wrote the code, and the judge is a Claude too. How 5.0.0 was developed, and which numbers are not held out, is in [`evals/README.md`](evals/README.md#how-500-was-measured).
+
+### Version 4.0.0 against other clean-code skills
+
+These runs are from November 2026, with Claude Sonnet 5.5 and Opus 5.5 and version 4.0.0 of this skill ("this skill" below). They compare it with no skill, the `CLAUDE.md` baseline and four other clean-code skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) by Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (the clean-code skill with the most installs on skills.sh as of November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (Python and TypeScript only) and [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). The other skills were not run again for 5.0.0.
 
 The coding agent gets a fresh copy of a small repository in Python, TypeScript, JavaScript, Java or Rust and the tools Claude Code normally has: read, search, edit and a shell. Deterministic checks grade what it did: hidden tests, which files changed, whether its regression test fails on the old code, whether its tests catch planted bugs, whether it ran the tests after its last edit. A blind judge (Claude Opus 5.5) then reads two pull requests for the same task, once in each order, and says which one it would rather merge and which one is better on correctness, scope, design, readability, tests and the report.
 
 The 13 held-out tasks were written by separate agents that never saw the skill. Each ran twice per coding agent and condition (the `CLAUDE.md` baseline and btseee, added later, once), and every pull request written with this skill was compared with the one written without a skill and with each alternative on the same task. The skill was frozen at commit `c10f424` for the later additions.
 
 <p align="center">
-  <img src="docs/assets/agentic-preference.svg" alt="Blind judge on 13 held-out tasks, this skill against each alternative. Sonnet: 24 wins of 26 against no skill (94%), 9 of 13 against the CLAUDE.md baseline (73%, interval reaches 50%), 26 of 26 against ub-mode (100%), 20 against sickn33 (84%), 9 of 14 against ertugrul-dmr (79%), 11 of 13 against btseee (90%). Opus: 18 against no skill (71%), 6 of 13 against the CLAUDE.md baseline (54%, interval includes 50%), 19 against ub-mode (81%), 18 against sickn33 (74%), 7 of 14 against ertugrul-dmr (59%, interval includes 50%), 6 of 13 against btseee (60%, interval includes 50%)" width="760">
+  <img src="docs/assets/agentic-preference-4.0.0.svg" alt="Blind judge on 13 held-out tasks, this skill against each alternative. Sonnet: 24 wins of 26 against no skill (94%), 9 of 13 against the CLAUDE.md baseline (73%, interval reaches 50%), 26 of 26 against ub-mode (100%), 20 against sickn33 (84%), 9 of 14 against ertugrul-dmr (79%), 11 of 13 against btseee (90%). Opus: 18 against no skill (71%), 6 of 13 against the CLAUDE.md baseline (54%, interval includes 50%), 19 against ub-mode (81%), 18 against sickn33 (74%), 7 of 14 against ertugrul-dmr (59%, interval includes 50%), 6 of 13 against btseee (60%, interval includes 50%)" width="760">
 </p>
 
 | Coding agent | vs no skill | vs `CLAUDE.md` baseline (1 run) | vs ub-mode | vs sickn33 | vs ertugrul-dmr (7 tasks) | vs btseee (1 run) | Avg. cost per run: no skill → baseline → this skill |
@@ -172,15 +198,14 @@ Before writing, changing or reviewing code, load the clean-code skill and follow
 
 ```text
 skills/clean-code/
-├── SKILL.md                      precedence, rules by chapter, exceptions, agent failure modes, checklist
+├── SKILL.md                      precedence, scope, plain code, paths to walk, tests, report, exceptions, reviews, checklist
 └── references/
     ├── heuristics.md             the full C1–T9 catalog with symptoms and fixes
     ├── language-idioms.md        how the book's rules translate to Go, Rust, Kotlin, TS, Python, C#
-    ├── agent-pitfalls.md         nine failure modes of coding agents, with what to do instead
     └── examples.md               before/after pairs, including where the book bends
 ```
 
-`SKILL.md` stays under 200 lines so it is cheap to load on every coding task. The references are read only when needed.
+`SKILL.md` stays under 130 lines so it is cheap to load on every coding task. The references are read only when needed.
 
 ## Other clean-code skills
 

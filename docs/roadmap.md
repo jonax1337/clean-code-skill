@@ -1,6 +1,6 @@
 # Roadmap
 
-Issue drafts for work that came out of the evaluation of November 2026. None of it is built yet. Each change to the skill is measured as its own condition before it ships (`evals/candidates/<name>/`, see [`evals/README.md`](../evals/README.md#conditions)), on Sonnet and Opus, against this repo's current skill and the `CLAUDE.md` baseline.
+Issue drafts for work that came out of the evaluation of November 2026. Version 5.0.0 took up placement, direct code and one place per fact in `SKILL.md`; the rest is not built yet. Each change to the skill is measured as its own condition before it ships (`evals/candidates/<name>/`, see [`evals/README.md`](../evals/README.md#conditions)), on Sonnet and Opus, against this repo's current skill and the `CLAUDE.md` baseline.
 
 ## Design rules from btseee for a reference file
 
@@ -12,7 +12,7 @@ Issue drafts for work that came out of the evaluation of November 2026. None of 
 - placement: the role decides the folder; no `utils`/`helpers`/`common` dumping grounds; no sibling variants (`_v2`, `_new`, `_copy`); a new file is fully wired (imports, exports, registration, routes) or it is dead code;
 - every changed line traces to the request;
 - verification by risk level: what a low-, medium- and high-risk change owes before it is reported done;
-- the agent smells A1–A10 as a review checklist next to `agent-pitfalls.md`.
+- the agent smells A1–A10 as a review checklist.
 
 Its `audit` and `clean-up` modes and the structure map (`map_structure.py`, `.clean/structure.md`) are worth a look for a later project-wide cleanup mode, not for single tasks.
 

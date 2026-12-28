@@ -1,8 +1,28 @@
 # Changelog
 
-## Unreleased
+## 5.0.0 — 2026-12-28
 
-Evals (the skill is unchanged and was frozen at commit `c10f424` for these runs):
+Skill:
+
+- Rewritten and about a quarter shorter. The book chapters the models already know are gone from `SKILL.md` (the catalog stays in `references/heuristics.md`); what is left is what agents get wrong. `references/agent-pitfalls.md` was never opened in 99 stored runs; its content is now part of `SKILL.md` and the file is removed.
+- New section "Follow the change through": everyone else who uses the changed thing, the step that fails, twice and out of order, state that outlives its reason, the edges of the input. It comes from the defects reviewers found in real agent-written changes, where failure paths, forgotten second places and stale state caused most of the serious findings and naming almost none.
+- Fixing a bug includes the same mistake next door. Before something is replaced, what it does today is listed, so accepted inputs and side duties do not get lost.
+- Plain code: the direct form over the clever one, one place per fact, fields that belong together change in one update, one error path, errors in the words of their reader, wrapped errors keep their cause, short functions stay whole.
+- Tests: one case per way to be wrong, inputs for which the likely mistake gives a different result, as plain as the tests that are there, existing expectations untouched.
+- Reviews compare the change with what it claims, on the paths the diff does not show, and check line numbers.
+- Hot paths: one comparison of old and new is enough.
+
+Evals:
+
+- Eight new held-out tasks (`holdout`), first run with the finished skill, and thirteen further tasks for development. Preferred over no skill in 100% (Sonnet 5.6) and 94% (Opus 5.6) of verdicts, over the `CLAUDE.md` baseline in 81% and 94%, over 4.0.0 in 77% and 60% (the last interval includes 50%).
+- 4.0.0 is a condition of its own (`release-4.0.0`), pinned to its commit.
+- The former held-out tasks (`test`) informed this version and no longer count as held out.
+- Checks: `awk 'length > 120'`, arrow functions in `node -e` and work in a throwaway copy no longer count as edits after the last test run, and `timeout 60 npm test` counts as a test run. The fix applies to every condition; the runs published for 4.0.0 were not graded again.
+- Agents can no longer leave a command running in the background, which had replaced the stored report in 4 of 171 runs.
+
+## Evals and docs after 4.0.0 — 2026-11-05
+
+Evals (the skill was unchanged and frozen at commit `c10f424` for these runs):
 
 - A cheap baseline without a skill, `claudemd-baseline`: four sentences a project would put into `CLAUDE.md` (scoped diff, tests, a test run at the end, an honest report). It wins against no skill with Sonnet in 9 of 13 comparisons, almost entirely through the tests; this skill still beats it with Sonnet (9 of 13, 73%, interval 50–92%) and comes out even with it under Opus (54%). The README's summary now says that a large part of the skill's lead comes from these habits.
 - btseee/clean-code-skills as a fifth comparison, pinned to `49b1354`: the whole skill folder in plain sessions, without its interactive `init`. This skill was preferred in 11 of 13 comparisons with Sonnet (90%) and 6 of 13 with Opus (60%, interval includes 50%).

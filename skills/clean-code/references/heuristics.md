@@ -2,7 +2,7 @@
 
 The catalog from chapter 17 of *Clean Code*. Titles are the book's; descriptions and fixes are a condensed paraphrase. In a review, state the problem in plain words; the code may follow in parentheses.
 
-Every entry is subject to the precedence in `SKILL.md` section 0: project conventions and language idioms come first.
+Every entry is subject to the precedence at the top of `SKILL.md`: project conventions and language idioms come first.
 
 ## Contents
 

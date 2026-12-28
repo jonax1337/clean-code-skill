@@ -3,193 +3,115 @@ name: clean-code
 description: "Load before your first edit whenever you write, change, fix, refactor, test or review source code in any language: features, bugfixes, cleanups, tests, pull-request reviews, even when the user never mentions clean code. It keeps the change in scope, reuses what the codebase already has, pins behavior with tests and checks the diff for the mistakes agents typically make before reporting back. Clean Code (Robert C. Martin) and Beck's rules of simple design, adapted so project conventions and language idioms win over dogma. Also for /clean-code [path]."
 license: MIT
 metadata:
-  version: "4.0.0"
+  version: "5.0.0"
 ---
 
-# Clean Code Skill
+# Clean Code for coding agents
 
-> Clean code can be read, and enhanced by a developer other than its original author.
-> — Dave Thomas, quoted in *Clean Code*
-
-This skill condenses *Clean Code* (Robert C. Martin, 2008) into rules an agent can apply while it works. It is not affiliated with or endorsed by the author. The full smell catalog C1–T9 lives in [`references/heuristics.md`](references/heuristics.md). In a review, state each problem in plain words; a catalog code may follow in parentheses for readers who know it.
-
-The book was written for humans writing Java in 2008. You are an agent working in someone else's codebase today. Most of its advice transfers; some of it has to bend. Section 0 says how.
-
-## 0. Precedence
+Rules for changing code in someone else's codebase, from *Clean Code* (Robert C. Martin, 2008), Beck's rules of simple design and the defects reviewers actually find in agent-written changes. You already know the book. This file says where agents go wrong and which rule wins. Not affiliated with or endorsed by the author.
 
 When rules conflict, the higher one wins:
 
-1. **Correct and verified.** Tests, type checks and linters pass. Behavior you did not mean to change did not change.
-2. **The codebase and the language.** Existing project conventions, then the idioms of the language and its ecosystem. A consistent codebase is easier to read than a "correct" island in it (G11, G24).
-3. **Beck's four rules of simple design**, in order: passes the tests, no duplication, expresses intent, fewest elements.
-4. **The heuristics** in this file and in `references/heuristics.md`.
+1. **Correct and verified.** Behavior you did not mean to change did not change; tests, types and linter pass.
+2. **The codebase and the language.** Project conventions first, then the idioms of the language ([language-idioms.md](references/language-idioms.md)). Go returns `error`, Kotlin uses `T?`, C# keeps its `I` prefix, whatever the book says.
+3. **Simple design**, in this order: passes the tests, no duplication, expresses intent, fewest elements.
+4. **The book's heuristics** ([heuristics.md](references/heuristics.md)).
 
-Why this order: the book's rules are means to readable, changeable code. When a rule fights the language (exceptions in Go, `Optional` in idiomatic Kotlin, dropping the `I` prefix in C#), following it makes the code *less* readable to the people who maintain it. See [`references/language-idioms.md`](references/language-idioms.md) for the common translations.
+## 1. Before you write
 
-## 1. Scope discipline
+- **Read the code you will change, its callers and its tests.** Then search for a helper, type, constant or pattern that already does the job. A second `formatCurrency` is duplication even if yours is nicer.
+- **Take the request literally.** Every sentence, example and number in it is a requirement. Your design has to hold for the stated durations, sizes and volumes.
+- **Before you replace or rewrite something, list what it does today:** the inputs it accepts, defaults, order, messages, and side duties such as trimming, logging or closing. Each item survives, or the report says that it is gone.
+- **Check what you assume about a library, a platform or a file format** in its source, its docs or with a small probe. Tests with a fake only prove that the fake behaves as you assumed.
 
-An agent's most expensive mistake is not an ugly function. It is a diff that does more than was asked. Reviewers then have to separate the change they wanted from the changes they did not.
+## 2. Scope
 
-- **Solve the task that was asked.** Clean the code you touch (the Boy Scout Rule applies to the lines in your diff and their immediate neighbors). Name larger problems elsewhere in your reply instead of fixing them.
-- **When the task is to clean up or refactor a unit, the whole unit is the task.** Improve it fully, types included, instead of deferring parts of it to "a follow-up". Scope discipline protects the code *outside* the unit you were asked to change, not the unit itself.
-- **Let the toolchain decide what is safe.** When a type checker, compiler or test suite can verify a change (replacing an `any`, tightening a type, renaming a private symbol), make the change and run the tool. Do not skip an improvement because it *might* break callers; find out. Back out only what the tool shows to be wrong.
-- **Search before you write.** Look for an existing helper, type, constant or pattern before adding one. A second `formatCurrency` is duplication (G5) even if yours is nicer.
-- **Keep public signatures stable** unless the task is to change them. If a refactoring has to change one, say so and list the callers. Add new enum members, fields and options so that existing order and identity stay the same, usually at the end.
-- **No speculative generality.** No interfaces with one implementation, no options nobody passes (a parameter with a default that no caller changes is one), no plugin systems for one plugin. Add the abstraction when the second case arrives.
-- **Leave nothing behind:** debug prints, commented-out code (C5), unused imports, scratch files, TODOs you could have resolved.
+An agent's diff often does more than was asked, and the reviewer has to separate the two.
 
-## 2. Names (ch. 2)
+- Change what the task needs. Clean the lines you touch; name other problems in the report instead of fixing them.
+- **The same defect next door belongs to the fix.** When you find a bug's cause, look for the same mistake in the sibling functions. If the same small correction cures it, fix it there too, with its own test, and say so. Leaving a crash you know about for a second pull request helps nobody.
+- When the task is to clean up or refactor a unit, the whole unit is the task, types included. Let the type checker and the tests decide what is safe instead of skipping an improvement that might break something.
+- Keep public signatures stable and new surface small: do not export what one file uses, and add new enum members or fields without reordering old ones.
+- No interface with one implementation, no option nobody passes, no layer for a case that does not exist yet.
+- Leave neighboring options, documented rules and policies as they are unless the task changes them. If your change forces a decision about one, take the reading closest to the existing text and say so.
+- New code goes where code of its kind already lives. No new `utils` module, no `_v2` copy.
 
-- A name says why the thing exists, what it does and how it is used. If it needs a comment, rename it (N1).
-- No disinformation (`accountList` that is a map) and no noise distinctions (`data1/data2`, `ProductInfo` vs `ProductData`).
-- Pronounceable and searchable. Name magic numbers, and string literals that carry meaning such as codes, keys and statuses (G25). Name length grows with scope (N5): `i` in a three-line loop is fine.
-- Classes are nouns, methods are verbs. `Manager`, `Processor`, `Helper` usually hide a missing concept.
-- One word per concept (`fetch`/`get`/`retrieve` — pick one). Side effects belong in the name (N7).
-- Encodings (N6): avoid Hungarian notation and `m_`. Where the ecosystem uses a prefix by convention (C# `IRepository`), the convention wins.
+## 3. Write it plainly
 
-## 3. Functions (ch. 3)
+- **Names** say what a thing is for, in the codebase's vocabulary. Name a value when the reader cannot tell its meaning where it is used: `attempts > 3`, a rate of `0.0275` and a status code of `"P7"` need a name; `timeoutSeconds * 1000` passed as `timeoutMs` does not.
+- **Functions** do one thing at one level of abstraction and fit on a screen (about 30 lines). When one you write looks up, validates, changes and reports in one go, give each part that deserves a name its own function. But a short function that reads top to bottom stays whole: ten lines need no private helpers, and pieces used once only make the reader jump. A function that gains a duty gets a name that says so. No flag arguments, no output arguments.
+- **Prefer the direct form.** A plain loop over a clever chain, an `if` over a ternary that packs a condition, a calculation and a fallback, an explicit index over `push(x) - 1`. Compute a value once and pass it on. An expected condition is a branch, not an exception thrown and caught nearby.
+- **One place per fact.** Settings that vary by region, type or status live in one table, not in two that must be kept in step or spread over branches. A limit used in two places is a constant. A second path that does the same work (the next page after the first, the bulk change after the single one) shares the code of the first.
+- **One error path.** Bad input of every kind reaches the user through the mechanism and in the format the project already uses. An error says which operation, which input and what went wrong, in a proper sentence and in the terms its reader sees: a user knows the project's name, not its internal id. Never swallow one, and never turn a failure into a default value that looks like success. An error you wrap keeps its cause. A failure you recover from, by a retry or a fallback, still leaves a trace where the project logs. Inner code raises its own errors; the outer layer translates them into HTTP codes or exit codes.
+- **What belongs together changes together.** Set the fields that describe one state in a single update, so that no observer sees the new query with the old result.
+- **Validate where untrusted data enters,** and trust it inside. A check for a state that cannot happen hides the ones that can.
+- **Comments** say why. No comment that restates the code or tells the story of your edit. Keep existing comments that carry a reason.
 
-- **Small, and doing one thing** (G30). Test: if you can extract a function whose name is not just a restatement of its body, the original did more than one thing.
-- **One level of abstraction per function** (G34). Read top-down: each function is followed by the ones it calls, one level lower (stepdown rule).
-- Size is a symptom, not the goal. A function you write or substantially change should fit on one screen (about 30 lines) with little nesting; when it does not, look for the part that deserves a name of its own. Do not split a clear function into five-line pieces the reader has to chase. Extract when the new name explains something the reader would otherwise have to work out.
-- **Arguments:** fewer is better; more than three wants a parameter object (F1). No flag arguments (F3) or selector arguments (G15) — split the function. No output arguments (F2).
-- **No hidden side effects.** Command–query separation: a function either changes state or answers a question. Make required ordering visible by passing results along (G31).
-- **Errors:** use the language's error mechanism consistently. Keep error handling apart from the main path; a function that handles errors does little else.
+## 4. Follow the change through
 
-## 4. Comments (ch. 4)
+Reviewers rarely reject an agent's change for its names. They reject it for a path the author never walked. When the code is written, walk the ones that apply:
 
-Comments explain what the code cannot: *why* this approach, warnings about consequences, references to specs or bug reports, the format behind a regex, legal headers, docs for public APIs.
+1. **Everyone else who uses it.** Search by name and by value for each reader, writer and parallel path of what you changed: the bulk, import and scheduled variant, the other client, the table keyed by string, the docs. The compiler does not find these, and a `default` or `.get()` hides them. A rule that must always hold belongs where every path passes.
+2. **The step that fails.** For each call that can throw, reject or time out, ask what is left behind. Nothing the user entered is lost, no flag or counter stays set, a second attempt works and does not repeat what had already gone through. Destroy or overwrite the old only after the new is known to be good.
+3. **Twice, and out of order.** A second click, a scheduled run during a manual one, an answer that arrives after a newer one or after closing. State read before an `await` may be stale after it.
+4. **State that outlives its reason.** For each new cache, flag or draft, name every event that changes its source (update, delete, rename, error, restart) and handle it.
+5. **The edges of the input.** Empty, zero, one, duplicate, exactly at the limit, one past it, non-ASCII, malformed, already in the target state. What was accepted before, including old files, is still accepted.
 
-Delete or avoid: comments that restate the code (C3), journal and author lines (C1), obsolete comments (C2), commented-out code (C5), position markers, closing-brace comments, mandatory boilerplate docs on private helpers.
+Most walks end with "already fine", and then you add nothing. Add code only where the path can happen and its outcome is wrong. A path that was already wrong and has another cause goes into the report.
 
-Agent-specific: never write comments that narrate your edit (`// changed to use the new helper`, `// fixed bug`). That belongs in the commit message. Keep existing comments that carry rationale, security notes or license text, even when you rewrite the code around them.
+## 5. Tests
 
-## 5. Formatting (ch. 5)
+- Where the project has tests, every fix gets a test that fails without it, and every new behavior gets one. Never skip or loosen a test to get green.
+- **One case per way to be wrong,** not one representative: if null, zero, negative and too precise are all rejected, each is tested. The same holds for each category, each spelling of an option and both sides of each limit.
+- **Keep them as plain as the tests that are there.** New cases get their own tests, named after the rule they protect; existing expectations stay as they are. Literal inputs and results beat a table the reader has to decode, and a comment shows how a computed expectation comes about.
+- **Assert what matters to the user:** the exact result, message or exit code, and after a rejection that nothing was changed or saved. Test through the entry point people use, not only the helper you extracted.
+- **A test must be able to fail.** Pick inputs for which the likely mistake (the wrong currency's limit, one rounding too many, `<` for `<=`) gives a different result. If you are not sure, break the code once and watch it turn red.
+- **Refactoring:** pin the current behavior first. Write characterization tests, run them on the original, refactor, run them again and keep them in the diff. Go through the original branch by branch, so that defaults, error types and messages, log output and the state after a failure are covered, not only the main results. Then move code without changing what it does. If you find an input that now behaves differently, restore the old behavior instead of reporting the difference; where that would take a special case for pure nonsense, say so.
 
-- The project's formatter and style decide. Run it; do not hand-format against it.
-- Newspaper order: high-level first, details below. Related code stays close together (G10); concepts are separated by a blank line.
-- Declare variables near their use. Callers above callees.
+## 6. Say only what is true
 
-## 6. Objects and data structures (ch. 6)
+A comment, a README sentence, an error text and your report are all claims.
 
-- Objects hide data behind behavior; data structures expose data and have no behavior. Pick one per type; avoid hybrids.
-- Law of Demeter (G36): talk to direct collaborators. `order.customer().address().city()` across module boundaries is a train wreck; fluent builders and plain data records are not.
-- Records, data classes and structs are the right tool for plain data.
+- Check each against the final code. "Never", "always" and "only" mean you looked for the counterexample.
+- Search the docs, help texts and comments for the behavior you changed and correct them in the same diff. Fit a new row into the order of its table, and do not repeat numbers that already stand elsewhere.
+- Copy numbers from tool output. Say what you did not run.
 
-## 7. Error handling (ch. 7)
+**The report** is short, because the reviewer decides from it what to check:
 
-- Fail loudly with context: which operation, which input, what went wrong.
-- **Never swallow errors.** No empty `catch`, no `except: pass`, no `_ = err`, no catch-log-continue unless continuing is the documented intent.
-- Define error types around what the caller needs to distinguish. Wrap third-party errors at the boundary.
-- Avoid returning or passing `null` where the language gives you something better (empty collections, `Option`/`Result`, special-case objects). In languages with null-safe types (Kotlin, Swift, TypeScript strict), a nullable return for "not found" is idiomatic and fine.
+- what changed and why, in a few lines
+- the commands you ran and their results, and whether you saw the new tests fail without the change
+- behavior the request left open: what you chose, or the question it raises
+- what you left alone on purpose, and problems you noticed
+- where the task states numbers, what your design does with them, worked out
 
-## 8. Boundaries (ch. 8)
+Leave out how the work went: line endings you repaired, the order you wrote things in, praise.
 
-- Wrap third-party APIs where they enter your code; do not pass library types through your whole public API.
-- Learning tests pin down how a foreign API behaves before you build on it.
+## 7. When to bend a rule
 
-## 9. Tests (ch. 9)
+- **Hot paths** (per item, per frame, per packet): add no allocation, virtual call or helper the compiler may not inline. Names, errors and messages still improve. If you benchmark, compare old and new once; a noisy result is a reason to read the code again, not to measure for another twenty minutes.
+- **Legacy files:** a new function that follows the file's pattern beats a cleaner one that does not.
+- **Deep modules:** a small interface may hide a long implementation.
+- **Generated or vendored code:** do not touch it; change the source. **Throwaway scripts:** lighter standards, and say so.
 
-- Test code is production code: readable first. One concept per test, Arrange–Act–Assert, few asserts.
-- F.I.R.S.T.: fast, independent, repeatable, self-validating, timely.
-- Test boundaries (T5) and look around every bug you fix (T6) — bugs cluster.
-- Test behavior where users see it: a bug found in a report gets a test on the report, not only on the helper you extracted. Every behavior you add that a user can see (a label, a message, a status) gets a test.
-- Where code applies a rule per category (per currency, type or status), test each category's rule at its boundaries, not one representative.
-- Where the project has tests: a bugfix gets a regression test that fails without the fix. Test-first is the default for new behavior. Do not write tests that only assert the implementation's current internals.
-- Never disable, skip or loosen a failing test to get green (G4). Find out why it fails.
-- **Refactoring code that has no tests: pin its behavior first.** Write characterization tests that capture what the code does now, odd edge cases included, and run them against the original. Then refactor and run them again. They are part of the refactoring, not extra scope, so keep them in the diff. Put the inputs in the test itself rather than reading sample data files that may change. When the current behavior is plainly a bug, pin it anyway, but say so in the test name and the report, so that a later fix is not mistaken for a regression.
+## 8. Reviews
 
-## 10. Classes and systems (ch. 10–11)
+- Read the change in place, with the files it touches and their callers. Cite file and line as they are after the change, quote the line, and check the number.
+- Compare the change with what it claims: does the rule hold on every path, including the ones the diff does not show? Walk section 4 for it, with repeated, unknown and already processed input.
+- Order by impact: security, data loss and wrong results first, then broken contracts, then design. For each finding, the problem in plain words, what it causes and a concrete fix. Name the test that would have caught it.
+- Separate what must change from suggestions, and put style in one line. Ask when the answer depends on something you cannot see. Say what is good.
 
-- Small, measured in responsibilities: one reason to change (SRP). If the class name needs "and", it has two.
-- High cohesion: methods use most of the fields. When a subset of fields and methods clusters, that is a new class.
-- Depend on abstractions at real seams (I/O, external services, things you need to fake in tests) — not everywhere.
-- Separate construction from use: wiring happens in `main`, factories or the DI container.
-- Keep configuration at the top level (G35); avoid configurability nobody asked for.
+## 9. `/clean-code <path>`
 
-## 11. Concurrency (ch. 13)
+Refactor the given file or folder, behavior preserved: run the tests for a baseline, pin what they do not cover, refactor in small steps, run them again. Report what improved, what you left and why, and the results.
 
-- Keep concurrency code separate from domain logic. Minimize shared mutable state; prefer immutable data and message passing.
-- Use the platform's concurrent primitives instead of hand-rolled locking. Keep critical sections small.
-- Treat a flaky failure as a real bug until proven otherwise.
+## Before you report
 
-## 12. When not to apply a rule
+Read your diff once from top to bottom.
 
-Rules serve readability and changeability. Bend them when they cost more than they return, and say why in one line:
+- [ ] Every changed line serves the task. No debug output, dead code, unused import or scratch file.
+- [ ] Each rule, format and constant exists once, and existing helpers are used.
+- [ ] The paths in section 4 are walked, and every way to be wrong has a test.
+- [ ] Docs and comments match the code as it is now.
+- [ ] Tests, type check and linter ran **after the last edit**.
 
-- **Hot paths.** In measured performance-critical code (inner loops, per-frame/per-tick code, allocation-sensitive paths), a `switch` beats virtual dispatch, a manual loop beats a stream, and one longer function beats calls that the compiler might not inline. Keep the structure; still name things well and explain the trade-off. The limits are about allocation and dispatch, not about quality: error types, messages and names still improve.
-- **Generated and vendored code.** Do not touch it; change the generator or the upstream.
-- **Spikes, one-off scripts, notebooks.** Lighter standards are fine when the code is meant to be thrown away. Say so instead of polishing.
-- **Legacy consistency.** In a file with an established pattern, a new function that follows the pattern beats one that is cleaner but different. Propose the migration separately.
-- **Deep modules** (John Ousterhout, *A Philosophy of Software Design*). A module with a small interface that hides a lot of complexity is good design, even when its internals are longer than the "small functions" advice suggests.
-
-## 13. Agent failure modes
-
-Check your own diff for these before you report done. They are the mistakes reviewers most often find in agent-written code. Details and examples: [`references/agent-pitfalls.md`](references/agent-pitfalls.md).
-
-1. Reimplemented something the codebase already has.
-2. Changed code outside the task (renames, reformatting, "while I was here" refactors).
-3. Added an abstraction, option or layer for a case that does not exist yet.
-4. Defensive checks for states that cannot happen, hiding the cases that can.
-5. Swallowed or downgraded an error to make something "work".
-6. Comments that narrate the change, or docstrings that restate the signature.
-7. Leftover debug output, dead code, unused imports.
-8. Claimed "tests pass" without running them, or weakened a test to pass.
-9. Applied a book rule against the language or project convention.
-
-## 14. Workflow
-
-1. **Before:** read the surrounding code. Find existing helpers and conventions. Note the facts the task states (durations, sizes, formats, volumes); your design has to hold for them. Pick the smallest change that solves the task.
-2. **Write:** test first where the project has tests. Make it work, then make it clean while the tests stay green.
-3. **Refactor** in small steps with behavior preserved. Run the tests after each meaningful step.
-4. **Finish** with the checklist below, against your own diff.
-5. **Report** back as described below.
-
-### Final checklist
-
-- [ ] Tests, type check and linter ran after my last edit and pass. I ran them; I am not assuming.
-- [ ] Where the project has tests, the new behavior or the fixed bug is covered by a test I added.
-- [ ] The diff contains only what the task needs. Larger issues are mentioned, not fixed.
-- [ ] No duplication with existing code or within my diff (G5): each rule, format and constant lives in one place. Existing helpers are reused.
-- [ ] Names reveal intent and match the codebase's vocabulary (N1–N7, G11).
-- [ ] Functions do one thing at one level and fit on a screen; no flag or output arguments (F1–F3, G30, G34).
-- [ ] Errors carry context and none are swallowed.
-- [ ] No magic numbers or meaningful string literals (G25), no train wrecks across boundaries (G36).
-- [ ] No dead code, commented-out code, debug output or narrating comments (F4, G9, G12, C1–C5).
-- [ ] Every new element earns its place (Beck rule 4).
-- [ ] Where I bent a rule (hot path, convention, idiom), I said why.
-
-### Reporting back
-
-The final message is part of the deliverable: the reviewer decides from it what to check. Keep it short and accurate.
-
-- What changed and why, in a few lines.
-- Which commands you ran and their actual results ("pytest: 9 passed"). Copy numbers such as test counts from the tool output instead of estimating them. Say plainly what you did not run.
-- Claims about the code only where you checked them. "No test covers X" needs every relevant test read; otherwise write "I did not find a test for X", or leave it out. The same goes for incidental details such as line endings, encodings or counts: state them only when a command or a file you read showed them.
-- Where the task states numbers (an outage lasts a minute, a file has a million rows), what your design does with them, worked out: "retries now span about 75 s; the outages last about 60 s".
-- What you deliberately left alone, and why.
-- Follow-up suggestions only when they hold against the code and the docs you read; do not propose what the documentation rules out.
-
-## 15. Reviews
-
-When asked to review code:
-
-- Order findings by impact: correctness and security first, then design problems that make change hard, then readability.
-- Separate what must change (bugs, security holes, data loss, broken contracts) from suggestions. A design preference that would change a public signature is a suggestion; say what it costs.
-- For each finding: the location with the line quoted, the problem in plain words, why it matters, and a concrete fix. A catalog code may follow in parentheses; never refer to this skill's sections.
-- Prefer a few findings that matter over many that do not. Put style nits in one line, or leave them to the formatter.
-- When the answer depends on something you cannot see (a database constraint, a caller, a configuration value), ask instead of assuming.
-- Name the tests that would catch the bugs you found.
-- Say what is good and should stay. Do not propose rewriting the whole file unless that is the request.
-
-## 16. `/clean-code <path>`
-
-Refactor the given file or directory according to this skill, behavior preserved:
-
-1. Run the existing tests first to get a baseline. If there are none, say so and keep refactorings mechanical and low-risk.
-2. Refactor in small steps; rerun tests.
-3. Report: what you improved, anything you deliberately left (with the reason), test results, and the net line-count change.
-
-## Examples
-
-Before/after pairs in several languages: [`references/examples.md`](references/examples.md). Read them when you are unsure how strongly to apply a rule.
+Before and after pairs, for when you are unsure how far to take a rule: [examples.md](references/examples.md).
