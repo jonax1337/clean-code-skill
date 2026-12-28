@@ -11,7 +11,7 @@ Die meisten Clean-Code-Skills geben das Buch wieder. Dieser sagt dem Agent zusä
 Der Skill selbst ist auf Englisch, damit er in jedem Agent und für jedes Team funktioniert. Der Agent antwortet trotzdem in deiner Sprache.
 
 <p align="center">
-  <img src="docs/assets/highlights.svg" alt="Ergebnisse auf einen Blick, Version 5.0.0 auf 8 neuen zurückgehaltenen Aufgaben, blinder paarweiser Bewerter: gegenüber ohne Skill in 100 % der Urteile bevorzugt mit Claude Sonnet 5.6 und in 94 % mit Claude Opus 5.6; lädt sich in 16 von 16 Läufen selbst; gegenüber vier Sätzen in CLAUDE.md in 81 % und 94 % bevorzugt" width="880">
+  <img src="docs/assets/highlights.svg" alt="Ergebnisse auf einen Blick, auf 8 neuen zurückgehaltenen Aufgaben, blinder paarweiser Bewerter: gegenüber ohne Skill in 100 % der Urteile bevorzugt mit Claude Sonnet 5.6 und in 94 % mit Claude Opus 5.6; lädt sich in 16 von 16 Läufen selbst; gegenüber vier Sätzen in CLAUDE.md in 81 % und 94 % bevorzugt" width="880">
 </p>
 
 ## Was er anders macht
@@ -34,29 +34,29 @@ Der Skill selbst ist auf Englisch, damit er in jedem Agent und für jedes Team f
 Der Agent bekommt eine frische Kopie eines kleinen Repositories in Python, TypeScript, JavaScript, Java oder Rust und die üblichen Werkzeuge von Claude Code. Danach liest ein blinder Bewerter (Claude Opus 5.6) zwei Pull Requests zur selben Aufgabe, in beiden Reihenfolgen, und sagt, welchen er lieber mergen würde. Die acht Aufgaben haben eigene Agents geschrieben und geprüft, die den Skill nie gesehen haben; sie liefen zum ersten Mal, als der Skill fertig war. Drei Läufe pro Aufgabe, Modell und Bedingung.
 
 <p align="center">
-  <img src="docs/assets/agentic-preference.svg" alt="Blinder Bewerter auf 8 neuen zurückgehaltenen Aufgaben, Version 5.0.0 gegen jede Alternative. Sonnet 5.6: 24 von 24 gegen ohne Skill (100 %), 16 von 24 gegen Version 4.0.0 (77 %), 18 von 24 gegen die CLAUDE.md-Baseline (81 %). Opus 5.6: 21 von 24 gegen ohne Skill (94 %), 13 von 24 gegen Version 4.0.0 (60 %, Intervall schließt 50 % ein), 22 von 24 gegen die CLAUDE.md-Baseline (94 %)" width="760">
+  <img src="docs/assets/agentic-preference.svg" alt="Blinder Bewerter auf 8 neuen zurückgehaltenen Aufgaben, dieser Skill gegen jede Alternative. Sonnet 5.6: 24 von 24 gegen ohne Skill (100 %), 18 von 24 gegen die CLAUDE.md-Baseline (81 %). Opus 5.6: 21 von 24 gegen ohne Skill (94 %), 22 von 24 gegen die CLAUDE.md-Baseline (94 %)" width="760">
 </p>
 
-| Coding-Agent | gegen ohne Skill | gegen vier Sätze in `CLAUDE.md` | gegen Version 4.0.0 | Kosten pro Lauf: ohne Skill → Baseline → 4.0.0 → 5.0.0 |
-|---|---|---|---|---|
-| Claude Sonnet 5.6 | 24 / 0 / 0 · 100 % | 18 / 3 / 3 · 81 % | 16 / 5 / 3 · 77 % | 0,16 $ → 0,17 $ → 0,22 $ → 0,21 $ |
-| Claude Opus 5.6 | 21 / 3 / 0 · 94 % | 22 / 1 / 1 · 94 % | 13 / 3 / 8 · 60 %\* | 0,34 $ → 0,36 $ → 0,45 $ → 0,48 $ |
+| Coding-Agent | gegen ohne Skill | gegen vier Sätze in `CLAUDE.md` | Kosten pro Lauf: ohne Skill → Baseline → dieser Skill |
+|---|---|---|---|
+| Claude Sonnet 5.6 | 24 / 0 / 0 · 100 % | 18 / 3 / 3 · 81 % | 0,16 $ → 0,17 $ → 0,21 $ |
+| Claude Opus 5.6 | 21 / 3 / 0 · 94 % | 22 / 1 / 1 · 94 % | 0,34 $ → 0,36 $ → 0,48 $ |
 
-Siege / Unentschieden / Niederlagen und die Präferenz des Bewerters, ein Unentschieden zählt halb. \* Das 95-%-Intervall schließt 50 % ein: ein Trend, kein Ergebnis.
+Siege / Unentschieden / Niederlagen und die Präferenz des Bewerters, ein Unentschieden zählt halb.
 
-- **Der Vergleich, auf den es ankommt, ist die Baseline.** Die vier Sätze verlangen einen Diff im Scope, Tests, einen Testlauf am Ende und einen ehrlichen Bericht. Version 4.0.0 lag mit Opus 5.5 nur gleichauf; 5.0.0 schlägt sie mit beiden Modellen.
+- **Der Vergleich, auf den es ankommt, ist die Baseline.** Die vier Sätze verlangen einen Diff im Scope, Tests, einen Testlauf am Ende und einen ehrlichen Bericht. Vieles, was ein Skill gewinnen kann, steckt da schon drin.
 - **Der Vorsprung kommt aus Tests und Bericht, weniger aus dem Code.** Gegen die Baseline gingen bei den Tests 97 % (Opus) und 61 % (Sonnet) der Urteile an diesen Skill, beim Bericht 82 % und 77 %, beim Design rund 65 %, bei der Lesbarkeit 60–65 %. Korrektheit und Scope liegen gleichauf, die Korrektheit bei 54 % und 49 %.
-- **Die festen Checks trennen die Bedingungen nicht.** Alle bestehen 97–100 %. Mit Opus besteht 5.0.0 etwas weniger als 4.0.0 (98 % statt 100 %), meist bei dem Check, ob die Tests nach dem letzten Edit liefen.
+- **Die festen Checks trennen die Bedingungen nicht.** Alle bestehen 97–100 %. Mit Opus besteht dieser Skill etwas weniger als die Baseline (98 % statt 99 %), meist bei dem Check, ob die Tests nach dem letzten Edit liefen.
 - **Er kostet mehr als ohne Skill:** 36 % mit Sonnet, 41 % mit Opus.
 - **Er lädt sich selbst.** Als Projekt-Skill installiert und nirgends erwähnt, lud er sich in allen 16 Läufen (8 Aufgaben, beide Modelle).
 
-Auf den 22 älteren Aufgaben, aus denen diese Version gelernt hat und die deshalb nicht mehr als zurückgehalten zählen, wurde sie mit beiden Modellen in 70 % der Urteile gegenüber 4.0.0 bevorzugt. Nach den zurückgehaltenen Läufen haben sich noch zwei Zeilen geändert; nur die zwei betroffenen älteren Aufgaben liefen erneut.
+Nach den zurückgehaltenen Läufen haben sich noch zwei Zeilen geändert; nur die zwei älteren Aufgaben, die sie betreffen, liefen erneut.
 
-Acht Aufgaben sind wenig, nur Claude-Modelle haben den Code geschrieben, und auch der Bewerter ist ein Claude. Wie 5.0.0 entstanden ist und welche Zahlen nicht zurückgehalten sind, steht in [`evals/README.md`](evals/README.md#how-500-was-measured).
+Acht Aufgaben sind wenig, nur Claude-Modelle haben den Code geschrieben, und auch der Bewerter ist ein Claude. Wie der Skill entstanden ist und wie er gegen das Release davor abschneidet, steht in [`evals/README.md`](evals/README.md#how-500-was-measured).
 
-### Version 4.0.0 gegen andere Clean-Code-Skills
+### Gegen andere Clean-Code-Skills
 
-Diese Läufe stammen vom November 2026, mit Claude Sonnet 5.5 und Opus 5.5 und Version 4.0.0 dieses Skills (unten „dieser Skill“). Sie vergleichen ihn mit „ohne Skill“, der `CLAUDE.md`-Baseline und vier anderen Clean-Code-Skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) von Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (der Clean-Code-Skill mit den meisten Installationen auf skills.sh, Stand November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (nur Python und TypeScript) und [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). Für 5.0.0 liefen die anderen Skills nicht noch einmal.
+Diese Läufe stammen vom November 2026, mit Claude Sonnet 5.5 und Opus 5.5 und dem damaligen Release dieses Skills (4.0.0). Sie vergleichen ihn mit „ohne Skill“, der `CLAUDE.md`-Baseline und vier anderen Clean-Code-Skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) von Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (der Clean-Code-Skill mit den meisten Installationen auf skills.sh, Stand November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (nur Python und TypeScript) und [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). Gegen den aktuellen Text liefen die anderen Skills nicht noch einmal.
 
 Der Agent bekommt eine frische Kopie eines kleinen Repositories in Python, TypeScript, JavaScript, Java oder Rust und die üblichen Werkzeuge von Claude Code: lesen, suchen, editieren, Shell. Deterministische Checks bewerten, was er getan hat: versteckte Tests, geänderte Dateien, ob sein Regressionstest auf dem alten Code fehlschlägt, ob seine Tests eingebaute Fehler finden, ob er nach dem letzten Edit die Tests ausgeführt hat. Danach liest ein blinder Bewerter (Claude Opus 5.5) zwei Pull Requests zur selben Aufgabe, in beiden Reihenfolgen, und sagt, welchen er lieber mergen würde und welcher bei Korrektheit, Scope, Design, Lesbarkeit, Tests und Bericht besser ist. Jede der 13 zurückgehaltenen Aufgaben lief zweimal pro Modell und Bedingung (die später hinzugekommene `CLAUDE.md`-Baseline und btseee einmal). Für diese Ergänzungen war der Skill auf Commit `c10f424` eingefroren.
 

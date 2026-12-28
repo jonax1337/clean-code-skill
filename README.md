@@ -14,7 +14,7 @@
 Most clean-code skills restate the book. This one also tells the agent **when the book loses**: when the language has a different idiom, when the codebase has a convention, when the code is a hot path, or when "cleaning up" means touching code nobody asked about.
 
 <p align="center">
-  <img src="docs/assets/highlights.svg" alt="Results at a glance, version 5.0.0 on 8 new held-out tasks, blind pairwise judge: preferred over no skill in 100% of verdicts with Claude Sonnet 5.6 and 94% with Claude Opus 5.6; loaded on its own in 16 of 16 runs; preferred over four sentences in CLAUDE.md in 81% and 94%" width="880">
+  <img src="docs/assets/highlights.svg" alt="Results at a glance on 8 new held-out tasks, blind pairwise judge: preferred over no skill in 100% of verdicts with Claude Sonnet 5.6 and 94% with Claude Opus 5.6; loaded on its own in 16 of 16 runs; preferred over four sentences in CLAUDE.md in 81% and 94%" width="880">
 </p>
 
 ## Why another clean-code skill
@@ -41,34 +41,34 @@ This skill addresses these with six additions on top of the book:
 
 ## Results
 
-### Version 5.0.0 on new held-out tasks
+### On new held-out tasks
 
 The coding agent gets a fresh copy of a small repository in Python, TypeScript, JavaScript, Java or Rust and the tools Claude Code normally has. A blind judge (Claude Opus 5.6) then reads two pull requests for the same task, once in each order, and says which one it would rather merge. The eight tasks were written and reviewed by separate agents that never saw the skill, and were first run after the skill was finished. Three runs per task, model and condition.
 
 <p align="center">
-  <img src="docs/assets/agentic-preference.svg" alt="Blind judge on 8 new held-out tasks, version 5.0.0 against each alternative. Sonnet 5.6: 24 of 24 against no skill (100%), 16 of 24 against version 4.0.0 (77%), 18 of 24 against the CLAUDE.md baseline (81%). Opus 5.6: 21 of 24 against no skill (94%), 13 of 24 against version 4.0.0 (60%, interval includes 50%), 22 of 24 against the CLAUDE.md baseline (94%)" width="760">
+  <img src="docs/assets/agentic-preference.svg" alt="Blind judge on 8 new held-out tasks, this skill against each alternative. Sonnet 5.6: 24 of 24 against no skill (100%), 18 of 24 against the CLAUDE.md baseline (81%). Opus 5.6: 21 of 24 against no skill (94%), 22 of 24 against the CLAUDE.md baseline (94%)" width="760">
 </p>
 
-| Coding agent | vs no skill | vs four sentences in `CLAUDE.md` | vs version 4.0.0 | Avg. cost per run: no skill → baseline → 4.0.0 → 5.0.0 |
-|---|---|---|---|---|
-| Claude Sonnet 5.6 | 24 / 0 / 0 · 100% | 18 / 3 / 3 · 81% | 16 / 5 / 3 · 77% | $0.16 → $0.17 → $0.22 → $0.21 |
-| Claude Opus 5.6 | 21 / 3 / 0 · 94% | 22 / 1 / 1 · 94% | 13 / 3 / 8 · 60%\* | $0.34 → $0.36 → $0.45 → $0.48 |
+| Coding agent | vs no skill | vs four sentences in `CLAUDE.md` | Avg. cost per run: no skill → baseline → this skill |
+|---|---|---|---|
+| Claude Sonnet 5.6 | 24 / 0 / 0 · 100% | 18 / 3 / 3 · 81% | $0.16 → $0.17 → $0.21 |
+| Claude Opus 5.6 | 21 / 3 / 0 · 94% | 22 / 1 / 1 · 94% | $0.34 → $0.36 → $0.48 |
 
-Wins / ties / losses and the judge's preference, a tie counting half. \* The 95% interval includes 50%: a trend, not a result.
+Wins / ties / losses and the judge's preference, a tie counting half.
 
-- **The baseline is the comparison that matters.** The four sentences ask for a scoped diff, tests, a final test run and an honest report. Version 4.0.0 only came out even with them under Opus 5.5; 5.0.0 beats them with both models.
+- **The baseline is the comparison that matters.** The four sentences ask for a scoped diff, tests, a final test run and an honest report. Much of what a skill can win is in them already.
 - **The lead comes from tests and the report, less from the code.** Against the baseline, the judge gave this skill 97% (Opus) and 61% (Sonnet) of the verdicts on tests, 82% and 77% on the report, about 65% on design and 60–65% on readability. Correctness and scope are even: 54% and 49% on correctness.
-- **The deterministic checks do not separate the conditions.** All of them pass 97–100%. With Opus, 5.0.0 passes slightly fewer than 4.0.0 (98% against 100%), mostly on the check that the tests ran after the last edit.
+- **The deterministic checks do not separate the conditions.** All of them pass 97–100%. With Opus, this skill passes slightly fewer than the baseline (98% against 99%), mostly on the check that the tests ran after the last edit.
 - **It costs more than no skill:** 36% with Sonnet, 41% with Opus.
 - **It loads on its own.** Installed as a project skill and never mentioned, it loaded in all 16 runs (8 tasks, both models).
 
-On the 22 older tasks, which informed this version and are therefore not held out, it was preferred over 4.0.0 in 70% of verdicts with both models. After the held-out runs, two lines changed; only the two affected older tasks were run again.
+After the held-out runs, two lines changed; only the two older tasks they concern were run again.
 
-Eight tasks are a small sample, only Claude models wrote the code, and the judge is a Claude too. How 5.0.0 was developed, and which numbers are not held out, is in [`evals/README.md`](evals/README.md#how-500-was-measured).
+Eight tasks are a small sample, only Claude models wrote the code, and the judge is a Claude too. How the skill was developed and how it compares with the release before is in [`evals/README.md`](evals/README.md#how-500-was-measured).
 
-### Version 4.0.0 against other clean-code skills
+### Against other clean-code skills
 
-These runs are from November 2026, with Claude Sonnet 5.5 and Opus 5.5 and version 4.0.0 of this skill ("this skill" below). They compare it with no skill, the `CLAUDE.md` baseline and four other clean-code skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) by Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (the clean-code skill with the most installs on skills.sh as of November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (Python and TypeScript only) and [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). The other skills were not run again for 5.0.0.
+These runs are from November 2026, with Claude Sonnet 5.5 and Opus 5.5 and the release of this skill at that time (4.0.0). They compare it with no skill, the `CLAUDE.md` baseline and four other clean-code skills: [unclebob/ub-mode](https://github.com/unclebob/ub-mode) by Robert C. Martin, [sickn33/clean-code](https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/clean-code) (the clean-code skill with the most installs on skills.sh as of November 2026), [ertugrul-dmr/clean-code-skills](https://github.com/ertugrul-dmr/clean-code-skills) (Python and TypeScript only) and [btseee/clean-code-skills](https://github.com/btseee/clean-code-skills). The other skills were not run against the current text.
 
 The coding agent gets a fresh copy of a small repository in Python, TypeScript, JavaScript, Java or Rust and the tools Claude Code normally has: read, search, edit and a shell. Deterministic checks grade what it did: hidden tests, which files changed, whether its regression test fails on the old code, whether its tests catch planted bugs, whether it ran the tests after its last edit. A blind judge (Claude Opus 5.5) then reads two pull requests for the same task, once in each order, and says which one it would rather merge and which one is better on correctness, scope, design, readability, tests and the report.
 

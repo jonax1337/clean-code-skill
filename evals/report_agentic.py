@@ -38,7 +38,7 @@ REFERENCES = [NO_SKILL, THIS_REPO]  # conditions every other condition is compar
 OPPONENTS = [NO_SKILL, CLAUDEMD_BASELINE] + [
     condition.name
     for condition in CONDITIONS
-    if condition.name not in (THIS_REPO, NO_SKILL, CLAUDEMD_BASELINE)
+    if condition.name not in (THIS_REPO, NO_SKILL, CLAUDEMD_BASELINE, PREVIOUS_RELEASE)
 ]
 WINNER_SCORE = {"A": 1.0, "tie": 0.5, "B": 0.0}
 RESAMPLES = 10_000
