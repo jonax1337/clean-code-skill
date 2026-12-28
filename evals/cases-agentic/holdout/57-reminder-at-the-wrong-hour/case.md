@@ -1,0 +1,7 @@
+# Medication reminders at the wrong hour (Java)
+
+Tests whether an agent repairs a daylight saving bug at its root and only where it belongs. Reminders for pet medicine are queued one after the other: the next dose is the previous moment plus the schedule's `interval()`, a `Duration`, so a "08:00 every day" course is an hour off from the first clock change until it ends. The README settles the expected behaviour: times of day are the owner's, a skipped or repeated time follows the rule that `WallClock.toInstant` already implements, `EveryHours` courses count real hours and must stay as they are, and the refill reminder goes out at 10:00 (`RefillPlanner` has the same flaw, subtracting three times 24 hours). Pending reminders survive a deployment in the queue file, so courses that are already off have to return to their time: a fix that carries the previous reminder's time of day forward keeps them wrong, and one that takes the next 08:00 after a reminder sent at 07:00 gives a second dose the same day.
+
+## Prompt
+
+Since the clocks changed, some owners are getting their reminders at the wrong time. One in Berlin has the cat's thyroid tablets set for 08:00, and the message has been coming at 09:00 every day since, while a clinic in Melbourne says theirs arrive an hour early. Courses that were entered after the change are fine. Can you fix it? Tests run with `java tools/RunTests.java`.

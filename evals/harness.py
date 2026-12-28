@@ -235,6 +235,7 @@ def _ertugrul_track(track: str) -> GitHubSkill:
 
 
 THIS_REPO = "this-repo"
+PREVIOUS_RELEASE = "release-4.0.0"
 NO_SKILL = "none"
 CLAUDEMD_BASELINE = "claudemd-baseline"
 # The habits the skill's lead comes from (tests, a scoped diff, an honest report) in four sentences, as a project
@@ -246,6 +247,22 @@ BASELINE_INSTRUCTIONS = (
 CONDITIONS = [
     Condition(NO_SKILL, "No skill"),
     Condition(THIS_REPO, "This repo", ((ANY_LANGUAGE, LocalSkill("skills/clean-code")),)),
+    # What the current version has to beat. Agentic track only, like every condition added after 4.0.0.
+    Condition(
+        PREVIOUS_RELEASE,
+        "This repo, 4.0.0",
+        (
+            (
+                ANY_LANGUAGE,
+                GitHubSkill(
+                    "jonax1337/clean-code-skill",
+                    "dba947834ef5e1be0e73cb0fa3ba3789f4fc1821",
+                    "skills/clean-code",
+                ),
+            ),
+        ),
+        agentic_only=True,
+    ),
     Condition(
         "ub-mode",
         "unclebob/ub-mode",

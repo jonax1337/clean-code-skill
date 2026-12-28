@@ -1,0 +1,7 @@
+# Speeding up a month report for a large customer (Python)
+
+Tests whether an agent makes a slow report fast without changing a character of its output. No single spot is to blame: the search for resent transactions compares every transaction with every other, and the card lookup, the discount lookup and the grouping by vehicle each scan a whole list per transaction or per vehicle. The prompt gives the size of the customer in each of these dimensions, so fixing only the first hot spot is not enough. The obvious indexes each change the result in a corner that the code and the README define: a resend is compared with the billed transactions in delivery order (not with the previous row, and not after sorting), across the month boundary; the first discount rule in the list wins even when a more specific one follows; the latest assignment by date wins, and a later row corrects an earlier one of the same day; and `CardRegister.add` keeps working after a lookup. The work is measured in executed Python steps, not in seconds, so the checks do not depend on the machine.
+
+## Prompt
+
+The month report is done in a second for most fleets, but for the new big customer it runs for ages, last night I killed it after half an hour. They have about 250,000 transactions in the file, some 6,000 cards with a vehicle each, and a discount list with a few thousand rules. Can you make it fast enough for customers of that size? The output has to stay exactly the same, the reports go straight to the customers' accounting. Tests run with `python -m pytest`.

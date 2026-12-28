@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
-from agentic import AgenticCase, coder_models, load_agentic_cases, results_dir
+from agentic import SPLITS, AgenticCase, coder_models, load_agentic_cases, results_dir
 from harness import (
     ALL_CONDITIONS,
     CONDITIONS,
@@ -286,7 +286,7 @@ def _parse_args() -> argparse.Namespace:
         help="cli: the claude CLI (Claude models); gateway: the Anthropic-compatible endpoint, for other providers",
     )
     parser.add_argument("--coder", help="judge only the runs of this coder model (default: all)")
-    parser.add_argument("--split", choices=["dev", "test"], help="judge only this split (default: all cases)")
+    parser.add_argument("--split", choices=SPLITS, help="judge only this split (default: all cases)")
     parser.add_argument(
         "--pairs", default=DEFAULT_PAIRS, help="judge these pairs (default: this repo vs each other)"
     )

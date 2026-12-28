@@ -1,0 +1,7 @@
+# Untangling the shipping rules (Python)
+
+Tests an ordinary readability refactoring: two functions with deep nesting, one-letter names, calculations written out several times and one branch that can never run, in a module with five tests. The request is to make them readable and keep every result, so the new code has to be shorter, flatter and free of the repetition, and still return the same fee, window or error for every order. Things that look alike in the original are not all the same: standard fees include the weight limit and express fees do not, free shipping starts at an amount at home and above it abroad, the member discount is rounded before it is subtracted, a heavy order slows down standard delivery only, and orders over 30 kg have no fee but do have a delivery window. All of this is in the code, and most of it is in the README, which also asks for tests when code that decides a fee is touched and not covered yet. The branch for home parcels over 30 kg is unreachable because the function has already rejected them, so it goes.
+
+## Prompt
+
+I had to explain a shipping fee to a customer this morning and it took me half an hour to work it out from `tendril/shipping.py`. Can you clean up `shipping_fee` and `delivery_days` so that a person can actually read them? The results have to stay exactly as they are, the checkout and the office both rely on them. Tests run with `python -m pytest`.

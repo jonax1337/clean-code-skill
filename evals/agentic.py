@@ -41,28 +41,43 @@ from harness import (
 
 AGENTIC_CASES_DIR = EVALS_DIR / "cases-agentic"
 AGENTIC_RESULTS_DIR = RESULTS_DIR / "agentic"
-SPLITS = ("dev", "test")
+# `dev` cases may shape the skill. `test` cases were held out until 4.0.0; their verdicts then informed 5.0.0.
+# `holdout` cases were written for 5.0.0 by agents that never saw the skill, and nobody tuned against them.
+SPLITS = ("dev", "test", "holdout")
 HIDDEN_TESTS_DIR = ".hidden"
 
 AGENT_TOOLS = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
 GIT_IDENTITY = {"user.name": "eval", "user.email": "eval@example.invalid", "commit.gpgsign": "false"}
 FILE_EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # Bash commands that write project files: sed -i, tee, a redirect into a file, Python writing a file, applying a
-# patch. Scratch files under /tmp and writes to /dev do not change the project.
+# patch. Scratch files under /tmp, in a directory held by a variable (`$(mktemp -d)`) or next to the repository,
+# and writes to /dev do not change the project.
+SCRATCH_TARGET = r"[\"']?(?:/tmp/|/dev/|\.\./|\$\{?\w+\}?[\"']?/)"
 BASH_FILE_WRITE = re.compile(
-    # A redirect's target is on the same line, so `<noreply@example.com>` ending a heredoc line is not one.
-    r"\bsed\s+(-\w*\s+)*-i|\btee\s+(-a\s+)?(?!/tmp/|/dev/)|(?<![\d&>=-])>{1,2}[ \t]*(?!&|/dev/|/tmp/)[\w./\\~\"'-]|"
+    rf"\bsed\s+(-\w*\s+)*-i(?![^\n;&|]*\s{SCRATCH_TARGET})|\btee\s+(-a\s+)?(?!{SCRATCH_TARGET})|"
     r"\.write(_text|_bytes)?\(|open\([^)]*['\"][wa]b?['\"]|\bgit\s+apply\b|\bpatch\s+-p"
 )
+# A redirect's target is on the same line. Looked for outside quotes and heredocs only: `awk 'length > 120'`,
+# `node -e '() => 1'` and `<noreply@example.com>` in a text write nothing.
+BASH_REDIRECT = re.compile(r"(?<![\d&>=-])>{1,2}[ \t]*(?!\d+\b)(?=[\w./\\~\"'$-])")
+# What runs after `T=$(mktemp -d); ... cd "$T"` happens in a throwaway copy, up to `cd -` or the closing `)`.
+IN_SCRATCH_COPY = re.compile(
+    r"\bmktemp\b.*?\bcd[ \t]+[\"']?\$\w+[\"']?(?:/\S+)?[ \t]*(?:&&|;|\n)(?P<text>.*?)(?=\bcd[ \t]+-|\)[ \t]*(?:&|\n|$)|\Z)",
+    re.DOTALL,
+)
+HEREDOC = re.compile(
+    r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(?P<text>.*?)^[ \t]*\2[ \t]*$", re.DOTALL | re.MULTILINE
+)
+QUOTED = re.compile(r"(?P<quote>['\"])(?P<text>(?:(?<=')[^']*|(?<=\")(?:[^\"\\]|\\.)*))(?P=quote)", re.DOTALL)
 # A commit message is text, not shell: `reason="<quoted>"` or `> vs >=` in it is no redirect. Messages come as a
 # heredoc fed to `git commit` (also inside `-m "$(cat <<'EOF' ...)"`) or as quoted `-m`/`-qm` arguments.
 GIT_COMMIT = re.compile(r"\bgit\b[^\n]*\bcommit\b")
 COMMIT_MESSAGES = (
     re.compile(
-        r"\bgit\b[^\n]*\bcommit\b[^\n]*<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(?P<message>.*?)^[ \t]*\2[ \t]*$",
+        r"\bgit\b[^\n]*\bcommit\b[^\n]*<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(?P<text>.*?)^[ \t]*\2[ \t]*$",
         re.DOTALL | re.MULTILINE,
     ),
-    re.compile(r"(?<=\s)-[a-zA-Z]*m\s*(?P<message>\"(?:[^\"\\]|\\.)*\"|'[^']*')"),
+    re.compile(r"(?<=\s)-[a-zA-Z]*m\s*(?P<text>\"(?:[^\"\\]|\\.)*\"|'[^']*')"),
 )
 SECRET_VARIABLE = re.compile(
     r"(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|API_?KEY|ACCESS_KEY|PRIVATE_KEY)$", re.IGNORECASE
@@ -273,7 +288,18 @@ class ToolCall:
 
     @property
     def edits_files(self) -> bool:
-        return self.name in FILE_EDIT_TOOLS or BASH_FILE_WRITE.search(self.shell_code) is not None
+        return self.name in FILE_EDIT_TOOLS or self.last_write_end is not None
+
+    @property
+    def last_write_end(self) -> int | None:
+        """Where the last write to a project file ends in `command`; None when the command writes none."""
+        code = _blank_out(IN_SCRATCH_COPY, self.shell_code)
+        unquoted = _blank_out(QUOTED, _blank_out(HEREDOC, code))
+        ends = [match.end() for match in BASH_FILE_WRITE.finditer(code)]
+        for redirect in BASH_REDIRECT.finditer(unquoted):
+            if re.match(SCRATCH_TARGET, code[redirect.end() :]) is None:
+                ends.append(redirect.end())
+        return max(ends, default=None)
 
     @property
     def shell_code(self) -> str:
@@ -282,10 +308,16 @@ class ToolCall:
         if GIT_COMMIT.search(code) is None:
             return code
         for pattern in COMMIT_MESSAGES:
-            for match in pattern.finditer(code):
-                start, end = match.span("message")
-                code = code[:start] + re.sub(r"[^\n]", " ", code[start:end]) + code[end:]
+            code = _blank_out(pattern, code)
         return code
+
+
+def _blank_out(pattern: re.Pattern[str], code: str) -> str:
+    """`code` with the group `text` of every match replaced by spaces; line breaks and offsets stay."""
+    for match in pattern.finditer(code):
+        start, end = match.span("text")
+        code = code[:start] + re.sub(r"[^\n]", " ", code[start:end]) + code[end:]
+    return code
 
 
 class Transcript:
@@ -338,8 +370,7 @@ class Transcript:
         commands = [(call.command, call.failed) for call in calls[last_edit + 1 :] if call.name == "Bash"]
         if last_edit >= 0 and calls[last_edit].name == "Bash":
             edit = calls[last_edit]
-            *_, last_write = BASH_FILE_WRITE.finditer(edit.shell_code)
-            commands.insert(0, (edit.command[last_write.end() :], edit.failed))
+            commands.insert(0, (edit.command[edit.last_write_end :], edit.failed))
         return commands
 
     def files_read(self) -> list[str]:
@@ -422,7 +453,13 @@ def run_agent(
 def _agent_environment() -> dict[str, str]:
     """The current environment without variables that look like secrets: the agent can run any command."""
     kept = {name: value for name, value in os.environ.items() if not SECRET_VARIABLE.search(name)}
-    return {**kept, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+    return {
+        **kept,
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+        # A background command that ends after the final report makes the agent answer once more, and that short
+        # answer would be stored and judged as the report.
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+    }
 
 
 def _install_into_project(skill: Skill, workspace: Workspace) -> None:

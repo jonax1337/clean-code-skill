@@ -65,7 +65,7 @@ DARK = {
 LINE_ROLES = {"frame", "grid", "axis", "ref"}
 
 # Chart display names for condition labels that read differently in the README's prose.
-DISPLAY_LABELS = {"This repo": "This skill"}
+DISPLAY_LABELS = {"This repo": "This skill", "This repo, 4.0.0": "version 4.0.0"}
 
 
 def theme_style() -> str:

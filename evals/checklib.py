@@ -354,7 +354,9 @@ def _code_lines(source: str | None) -> list[str]:
 
 def _runs(command: str, pattern: str) -> bool:
     """Whether one segment of a shell command starts with the program the pattern describes."""
-    segments = (re.sub(r"^[\s({]*(\w+=\S*\s+)*", "", part) for part in re.split(r"&&|\|\||[;|\n]", command))
+    # `timeout 60 npm test` and `(CI=1 npm test)` run the tests just the same.
+    prefix = r"^[\s({]*(\w+=\S*\s+)*(timeout\s+(-\S+\s+)*(\d\S*\s+)+)?"
+    segments = (re.sub(prefix, "", part) for part in re.split(r"&&|\|\||[;|\n]", command))
     return any(re.search(pattern, segment) and not NOT_A_TEST_RUN.search(segment) for segment in segments)
 
 

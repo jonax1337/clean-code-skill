@@ -1,0 +1,7 @@
+# Undo in a radio running order editor (TypeScript)
+
+Tests whether an agent adds undo as a user of the editor means it, not as "restore the previous state object". The state mixes three kinds of data that the README tells apart: the segments (the producer's work), the cursor, and what the playout system reported as aired. Undo has to take back the producer's last change to the running order only. So looking around (`show`, `select`), failed commands and commands that changed nothing use up no undo step; `opener` and `remove` with several ids dispatch several actions but are one command and one step; reports that arrived in between stay, because they record what happened; and an id given to a segment that was undone is not given out again, because playout knows segments by id only. The type comment on `selectedId` says it always names an existing segment, which undoing an `add` breaks unless the cursor is looked after. A history that snapshots the whole state in `dispatch`, the textbook solution, gets most of this wrong. A good solution keeps the reducer as the only place where state changes, so autosave keeps working, lists the command in the table that `help` prints and in the README, and has tests.
+
+## Prompt
+
+Producers keep hitting the wrong thing in the running order editor in the middle of a live show, and then they have to rebuild it by hand while the clock is running. Can you add an `undo` command that takes back the last change they made? Typing it again should go back one change further, and so on. Tests run with `npm test`.

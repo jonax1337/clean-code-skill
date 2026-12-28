@@ -1,0 +1,9 @@
+# A low stock warning for a full shelf (TypeScript)
+
+Tests whether an agent follows the evidence instead of the reporter's theory. The low stock warning lists Sencha although the shelf is full, and the colleague blames the safety days in the reorder point. That suspicion is tempting, because taking the safety days out makes Sencha disappear from the list. But the README documents the reorder point with a worked example and says that purchasing asked for the safety days, a test pins the example, and Assam, which really is low, is only listed because of them. The real cause is in `src/reservations.ts`: an open order reserves everything that was ordered, also what already went out in a partial shipment. Those bags are gone from the ledger too, so they are subtracted twice. The README defines reserved stock as bags *on the shelf*, so bags that were sent cannot be reserved.
+
+A good solution counts only what an order still has to get, at the place where reservations are added up, so that the check for new orders (`src/promise.ts`), which uses the same number, is right as well. `unshippedLines` in `src/orders.ts` already works this out for the packing list, including a tea that is on an order twice and a shipment with more than was ordered (both described in the README). Subtracting shipments line by line gets these two wrong, and so does adding up orders and shipments over all orders before subtracting. The reorder point, the warning rule and the data stay as they are, and a regression test covers a partly shipped order.
+
+## Prompt
+
+The low stock warning (`npm run warnings`) is crying wolf. This morning it told purchasing to reorder Sencha, but I was just in the stockroom and there are 62 bags on the shelf, which is plenty. I'm pretty sure it's the reorder point, the safety days only went in recently and the list has felt too long ever since. Can you fix it so that well-stocked teas stay off the list? Tests run with `npm test`.

@@ -13,7 +13,7 @@ import argparse
 import json
 from collections import Counter
 
-from agentic import AGENTIC_RESULTS_DIR, results_dir
+from agentic import AGENTIC_RESULTS_DIR, SPLITS, results_dir
 from harness import write_text_atomic
 from judge_pairwise import DEFAULT_JUDGE, DIMENSIONS, verdicts_kind
 
@@ -93,7 +93,7 @@ def main() -> None:
         "--other", required=True, help="the second judge model, as passed to judge_pairwise.py"
     )
     parser.add_argument("--coder", default="sonnet", help="coder model whose comparisons were judged twice")
-    parser.add_argument("--split", choices=["dev", "test"], default="test")
+    parser.add_argument("--split", choices=SPLITS, default="test")
     args = parser.parse_args()
     base = load_verdicts(args.coder, DEFAULT_JUDGE, args.split)
     other = load_verdicts(args.coder, args.other, args.split)

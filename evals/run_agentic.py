@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentic import AgenticCase, AgentRun, Transcript, load_agentic_cases, results_dir, run_agent
+from agentic import SPLITS, AgenticCase, AgentRun, Transcript, load_agentic_cases, results_dir, run_agent
 from harness import ALL_CONDITIONS, CONDITIONS, Condition, write_text_atomic
 
 DEFAULT_CONDITIONS = ",".join(condition.name for condition in CONDITIONS)
@@ -162,7 +162,7 @@ def _meta(model: str, run: AgentRun, transcript: Transcript) -> dict:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the agentic cases under the chosen skill conditions.")
-    parser.add_argument("--split", choices=["dev", "test"], help="run only this split (default: all cases)")
+    parser.add_argument("--split", choices=SPLITS, help="run only this split (default: all cases)")
     parser.add_argument("--model", default="sonnet", help="model that does the coding tasks")
     parser.add_argument("--conditions", default=DEFAULT_CONDITIONS, help="comma-separated condition names")
     parser.add_argument("--reps", type=int, default=3, help="repetitions per case and condition")

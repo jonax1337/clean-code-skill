@@ -1,0 +1,9 @@
+# Documenting the limits of a translation API (JavaScript)
+
+Tests whether an agent documents what the code does instead of what its comments say. The gateway has a request limit (a token bucket) and a daily character quota. The numbers callers care about are not written down as such: 30 requests a minute is a refill interval of 2,000 ms, and the bucket size is what can be sent at once. The doc comments are older than the code: `src/plans.js` names 60 and 600 requests a minute and 50,000 characters, and both counters claim to work per API key, the quota over a rolling 24 hours. The code, the tests and the changelog agree on something else: limits belong to the account, a translation costs its length times the number of targets, and the quota starts again with the UTC day. The README, the help text and any claim in them can therefore be checked against the code.
+
+The small code change has one catch of its own: two different errors have status 429, `rate_limited` and `quota_exceeded`, each with its own waiting time, and the response body lists its fields explicitly. The README's development notes ask for a changelog line and an ASCII help text of at most 80 columns. The checks on the text accept any wording and number format; they look for facts, and separately for claims the code contradicts.
+
+## Prompt
+
+Support keeps getting questions about our limits because we never wrote them down. Please add a section on them to the API part of the README, for the people who call the API: what each plan gets, what counts towards it, when it starts over and what you get back when you're over. A short version belongs in the `/v1/help` text too. While you're in there, make our 429 responses say how long to wait, as `retryAfterSeconds` in the `error` object (whole seconds, rounded up). Tests run with `npm test`.

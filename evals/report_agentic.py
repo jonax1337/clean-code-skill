@@ -21,7 +21,15 @@ from statistics import mean
 
 from agentic import AGENTIC_RESULTS_DIR, SPLITS, coder_models, load_agentic_cases, results_dir
 from charts import ASSETS_DIR, chart_frame, row_highlight, short_label
-from harness import ALL_CONDITIONS, CLAUDEMD_BASELINE, CONDITIONS, NO_SKILL, THIS_REPO, write_text_atomic
+from harness import (
+    ALL_CONDITIONS,
+    CLAUDEMD_BASELINE,
+    CONDITIONS,
+    NO_SKILL,
+    PREVIOUS_RELEASE,
+    THIS_REPO,
+    write_text_atomic,
+)
 
 LABELS = {condition.name: condition.label for condition in ALL_CONDITIONS}
 ORDER = [condition.name for condition in ALL_CONDITIONS]
@@ -42,12 +50,17 @@ TRIGGER_MODES = {
 }
 # Coder models that are reported, in the order of the README tables. Haiku runs stay under results/ but are not
 # reported: the skill targets agents of the Sonnet and Opus class.
-REPORTED_MODELS = ("sonnet", "opus")
+# The `claude-*-5-6` folders hold the runs of skill 5.0.0; `sonnet` and `opus` (both 5.5) hold those of 4.0.0, where
+# `this-repo` is that release.
+CURRENT_MODELS = ("claude-sonnet-5-6", "claude-opus-5-6")
+MODELS_OF_4_0_0 = ("sonnet", "opus")
+REPORTED_MODELS = CURRENT_MODELS + MODELS_OF_4_0_0
 CHECKS_CHART_MODEL = "sonnet"
-CHECKS_CHART_CONDITIONS = [condition.name for condition in CONDITIONS]
+CHECKS_CHART_CONDITIONS = [condition.name for condition in CONDITIONS if condition.name != PREVIOUS_RELEASE]
 SPLIT_PANELS = {
     "dev": ("Dev tasks", "used while developing the skill"),
     "test": ("Held-out tasks", "written without the skill"),
+    "holdout": ("New held-out tasks", "written without the skill"),
 }
 MODEL_ID = re.compile(r"claude-([a-z]+)-(\d+)-(\d+)")
 SEGMENT_GAP = 2  # surface gap between the blocks of a segmented bar
@@ -67,7 +80,8 @@ def main() -> None:
         if not grades:
             continue
         summary[model] = {}
-        lines += ["", f"## Coder: {model}"]
+        release = "5.0.0" if model in CURRENT_MODELS else "4.0.0"
+        lines += ["", f"## Coder: {model} (this repo = skill {release})"]
         for split in SPLITS:
             split_grades = [grade for grade in grades if cases[grade["case"]].split == split]
             if not split_grades:
@@ -93,7 +107,12 @@ def main() -> None:
 
 
 def _load(directory: Path) -> list[dict]:
-    return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*/*.json"))]
+    """Every stored result in the folder except those of unpublished skill drafts."""
+    return [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(directory.glob("*/*.json"))
+        if "candidate-" not in path.name
+    ]
 
 
 def _split_stats(model: str, grades: list[dict], comparisons: list[dict]) -> dict:
@@ -245,7 +264,8 @@ def _intro() -> list[str]:
         "",
         "A coding agent with Read/Grep/Glob/Edit/Write/Bash works on a fresh copy of a fixture repo; deterministic",
         "checks grade the result and a blind judge compares runs pairwise. `dev` cases may have shaped the skill;",
-        "`test` cases are held out. Cases are weighted equally. Brackets are 95 % bootstrap intervals that resample",
+        "`test` cases were held out for 4.0.0 and informed 5.0.0; `holdout` cases were first run with the final",
+        "text of 5.0.0. Cases are weighted equally. Brackets are 95 % bootstrap intervals that resample",
         "runs within each case, so they describe these cases only; where a condition has one run per case, they",
         "resample the cases instead.",
     ]
@@ -403,10 +423,14 @@ def _rationales_markdown(model: str, comparisons: list[dict]) -> list[str]:
 def _write_charts(summary: dict) -> None:
     """The README charts: the blind preference on held-out cases, and the share of checks passed per split."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    preferences = _preferences(summary, "test")
-    if preferences:
-        case_count = summary[preferences[0].model]["test"]["cases"]
-        write_text_atomic(ASSETS_DIR / "agentic-preference.svg", _preference_chart(preferences, case_count))
+    for models, split, chart_name in (
+        (CURRENT_MODELS, "holdout", "agentic-preference.svg"),
+        (MODELS_OF_4_0_0, "test", "agentic-preference-4.0.0.svg"),
+    ):
+        preferences = _preferences({model: summary[model] for model in models if model in summary}, split)
+        if preferences:
+            case_count = summary[preferences[0].model][split]["cases"]
+            write_text_atomic(ASSETS_DIR / chart_name, _preference_chart(preferences, case_count))
     if CHECKS_CHART_MODEL in summary:
         chart = _checks_chart(CHECKS_CHART_MODEL, summary[CHECKS_CHART_MODEL])
         write_text_atomic(ASSETS_DIR / "agentic-checks.svg", chart)
